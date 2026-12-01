@@ -34,6 +34,18 @@ it('sends distinct physical product IDs and applies a restricted response', asyn
   expect(fetchMock.mock.calls[0][1].cache).toBe('no-store');
 });
 
+it.each([[true, []], [false, null]])(
+  'preserves restricted=%s when the policy returns no locations',
+  async (restricted, result) => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ policy_revision: 5, restricted, allowed_location_ids: [] }),
+    })) as unknown as typeof fetch;
+
+    await expect(loadCategoryEligibility('store-hash', cart)).resolves.toEqual(result);
+  },
+);
+
 it('fails closed for malformed or failed eligibility responses', async () => {
   global.fetch = jest.fn(async () => ({
     ok: false,

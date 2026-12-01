@@ -134,6 +134,18 @@ it('does not show native methods when category policy has no allowed location', 
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
+it('requires native quantity coverage even when a location is allowed by policy', async () => {
+  fetchMock.mockImplementationOnce(() => native([option(1, 1, false), option(2)]));
+  expect(await discoverPickup(cart, center, jest.fn(), undefined, [1])).toEqual([]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  fetchMock
+    .mockImplementationOnce(() => native([option(1, 1, false), option(2)]))
+    .mockImplementationOnce(() => metadata([location(2)]));
+  const choices = await discoverPickup(cart, center, jest.fn(), undefined, null);
+  expect(choices.map(({ location: pickupLocation }) => pickupLocation.entityId)).toEqual([2]);
+});
+
 it('excludes stores outside 200 miles and locations with unusable coordinates', async () => {
   fetchMock
     .mockImplementationOnce(() => native([option(1), option(2), option(3)]))

@@ -201,6 +201,13 @@ Merchants own location configuration, inventory, collection instructions, and th
 
 Multi-shipping, mixing pickup and shipping, assigning different items to different stores, alternate pickup persons, and new notification flows are outside this MVP. Hours processing and driving distance/time remain outside the planned design.
 
+Automatic FFL checkout also applies saved pickup category permissions during
+discovery, confirmation, and payment. BigCommerce and the merchant's inventory
+provider control native inventory. Each product gets the union of locations allowed
+by its managed categories, and a previously managed category with no selections
+remains restricted. Every physical item must qualify at the same location. This
+policy applies to the supported Automatic FFL checkout.
+
 ## Local implementation and verification — 2026-09-08
 
 Implemented the shared picker, whole-cart discovery, native consignment conversion, shipping lifecycle cleanup, pickup summaries, billing transition, cart-change reconfirmation, payment preflight, generated-note cleanup, and pickup-aware asynchronous handoff matching. Switching back after a cart edit refreshes firearm/ammunition classification before mounting the shipping form. The implementation adds no Orders API lookup, new OAuth scope, backend code change, or dependency upgrade. Deployment remains pending.

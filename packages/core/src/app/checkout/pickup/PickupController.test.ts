@@ -2,6 +2,7 @@ import { Cart, CheckoutSelectors, Consignment } from '@bigcommerce/checkout-sdk'
 
 import { createFflConsignmentCoordinator } from '../dealer/fflConsignmentCoordinator';
 
+import discoverPickup from './discoverPickup';
 import { matchesPickup, PickupChoice, pickupCartSignature } from './pickup';
 import PickupController from './PickupController';
 import { InvalidPickupZipError } from './resolvePickupZip';
@@ -73,7 +74,9 @@ const setup = () => {
     }),
     resolveZip: jest.fn(async () => ({ latitude: 30, longitude: -97 })),
     eligibility: jest.fn(async () => null as number[] | null),
-    discover: jest.fn(async () => [choice]),
+    discover: jest.fn<ReturnType<typeof discoverPickup>, Parameters<typeof discoverPickup>>(
+      async () => [choice],
+    ),
   };
   const controller = new PickupController(deps);
 
@@ -367,27 +370,52 @@ describe('shared native pickup', () => {
     expect(controller.isReady()).toBe(true);
   });
 
-  it('rechecks category eligibility at confirmation and payment', async () => {
+  it('blocks confirmation and payment when category permission changes while native stock stays eligible', async () => {
     const { controller, deps, state, sdk } = setup();
-    const eligibility = jest.fn(async () => [3] as number[] | null);
-    deps.eligibility = eligibility;
+    let allowed = [3];
+    deps.eligibility.mockImplementation(async () => allowed);
+    deps.discover.mockImplementation(async (_cart, _coordinates, _log, _signal, locations) =>
+      locations == null || locations.includes(choice.location.entityId) ? [choice] : [],
+    );
+
     controller.observe(true);
     await flush();
     await controller.choosePickup();
     controller.setZip('78701');
     await controller.search();
-    expect(eligibility).toHaveBeenCalledTimes(1);
 
-    deps.discover.mockResolvedValueOnce([]);
+    allowed = [];
     await controller.confirm();
     expect(sdk.createConsignments).not.toHaveBeenCalled();
     expect(controller.isReady()).toBe(false);
 
+    allowed = [3];
     await controller.search();
     await controller.confirm();
     expect(controller.isReady()).toBe(true);
 
-    eligibility.mockRejectedValueOnce(new Error('eligibility unavailable'));
+    allowed = [8];
+    await expect(controller.preflight(state)).rejects.toThrow('retry pickup availability');
+    expect(controller.isReady()).toBe(false);
+    expect(sdk.deleteConsignment).toHaveBeenCalled();
+    expect(deps.onRequireDelivery).toHaveBeenCalled();
+
+    await controller.chooseShipping();
+    await expect(controller.preflight(state)).resolves.toBeUndefined();
+    expect(deps.onShipping).toHaveBeenCalled();
+  });
+
+  it('blocks payment when the category policy cannot be refreshed', async () => {
+    const { controller, deps, state } = setup();
+    controller.observe(true);
+    await flush();
+    await controller.choosePickup();
+    controller.setZip('78701');
+    await controller.search();
+    await controller.confirm();
+    expect(controller.isReady()).toBe(true);
+
+    deps.eligibility.mockRejectedValueOnce(new Error('eligibility unavailable'));
     await expect(controller.preflight(state)).rejects.toThrow('retry pickup availability');
     expect(controller.isReady()).toBe(false);
     expect(deps.onRequireDelivery).toHaveBeenCalled();
