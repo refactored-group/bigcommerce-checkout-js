@@ -8,6 +8,7 @@ import composeFFLCheckoutNotes, {
 
 import { DealerShipping } from './DealerShipping';
 import { createFflConsignmentCoordinator } from './fflConsignmentCoordinator';
+import { FflProductRestriction } from './utils';
 
 const customerAddress = {
   address1: '100 Customer Way',
@@ -136,7 +137,7 @@ const makeProps = (isGuest = false) => {
     deleteConsignment: jest.fn().mockResolvedValue({}),
     fflConsignmentItems: [{ itemId: 'gun-1', quantity: 1 }],
     fflConsignmentCoordinator: undefined as any,
-    fflProducts: [{ conditions: [{ states: ['CA', 'NY'], type: 'ship_state' }] }],
+    fflProducts: [{ conditions: [{ states: ['CA', 'NY'], type: 'ship_state' }] }] as FflProductRestriction[],
     fflToOrderComments: false,
     getCheckoutState: jest.fn(),
     getFields: jest.fn().mockReturnValue([]),
@@ -398,6 +399,62 @@ const getShippingFooterProps = (subject: DealerShipping) => {
 };
 
 describe('DealerShipping ammo reconciliation', () => {
+  it('uses one NFA selection for the firearm and state-restricted items in a mixed cart', async () => {
+    const { props, subject } = makeSubject(false, (input) => {
+      input.fflProducts = [
+        ...input.fflProducts,
+        { ffl_type: 'nfa', conditions: undefined },
+      ];
+      input.cart.lineItems.physicalItems.push(
+        { addedByPromotion: false, id: 'nfa-1', parentId: null, quantity: 1 },
+        { addedByPromotion: false, id: 'regular-1', parentId: null, quantity: 1 },
+      );
+      input.fflConsignmentItems.push({ itemId: 'nfa-1', quantity: 1 });
+    });
+
+    subject.state = { ...subject.state, ammoSelectedState: 'CA' };
+    expect((subject as any).requiresExplicitDealerSelection()).toBe(true);
+    await (subject as any).handleBypassFFLToggle({ target: { checked: true } });
+    expect(subject.state.bypassFFL).toBe(false);
+
+    await subject.selectDealer({ ...dealerAddress, fflType: 'nfa' });
+    const dealerConsignment = props.consignments.find(({ lineItemIds }) => lineItemIds.includes('nfa-1'));
+    expect(dealerConsignment?.lineItemIds.slice().sort()).toEqual(['ammo-1', 'gun-1', 'nfa-1']);
+    expect((subject as any).requiresExplicitDealerSelection()).toBe(false);
+  });
+
+  it('requires fresh dealer confirmation before continuing an NFA checkout', async () => {
+    const { props, subject } = makeReadyCommentSubject((input) => {
+      input.fflProducts = [{ ffl_type: 'nfa' }];
+    });
+    subject.state = {
+      ...subject.state,
+      selectedDealer: { ...confirmedDealer, fflType: 'nfa', nfaAcceptanceConfirmed: true },
+    };
+    const fetchDealer = global.fetch as jest.Mock;
+    fetchDealer.mockResolvedValueOnce({ ok: false });
+
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+
+    expect(props.navigateNextStep).not.toHaveBeenCalled();
+    expect(props.updateCheckout).not.toHaveBeenCalled();
+
+    fetchDealer.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+
+    expect(fetchDealer).toHaveBeenLastCalledWith(expect.stringContaining('/dealers/dealer-1/select'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          ffl_type: 'nfa',
+          license: confirmedDealer.fflID,
+          acceptance_confirmed: true,
+          validate_only: true,
+        }),
+      }));
+    expect(props.navigateNextStep).toHaveBeenCalledWith(false);
+  });
+
   beforeEach(() => {
     global.fetch = jest.fn(() => new Promise(() => undefined)) as jest.Mock;
   });

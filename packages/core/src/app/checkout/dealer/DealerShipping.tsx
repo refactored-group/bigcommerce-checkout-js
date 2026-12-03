@@ -520,7 +520,7 @@ export class DealerShipping extends React.PureComponent<
   }
 
   private getFFLItemsForDecision(decision: AmmoRoutingDecision) {
-    if (this.state.bypassFFL) {
+    if (this.state.bypassFFL && !this.hasNfaItems()) {
       return [];
     }
 
@@ -609,6 +609,10 @@ export class DealerShipping extends React.PureComponent<
     return fflItems.length > 0;
   }
 
+  private hasNfaItems(): boolean {
+    return this.props.fflProducts?.some(product => product.ffl_type === 'nfa') || false;
+  }
+
   private getCurrentConsignments(checkoutState?: CheckoutSelectors): Consignment[] {
     return (
       checkoutState?.data?.getConsignments?.() ||
@@ -635,6 +639,12 @@ export class DealerShipping extends React.PureComponent<
 
   private requiresExplicitDealerSelection(): boolean {
     const { selectedDealer } = this.state;
+
+    if (this.hasNfaItems() && (
+      selectedDealer?.fflType !== 'nfa' || this.state.bypassFFL || this.state.manualFflInput
+    )) {
+      return true;
+    }
 
     if (this.state.bypassFFL || this.state.manualFflInput || !this.hasAnyFflItems()) {
       return false;
@@ -975,7 +985,7 @@ export class DealerShipping extends React.PureComponent<
    * and set the bypassFFL flag to true. Once bypassed, the customer cannot revert.
    */
   private handleBypassFFLToggle = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (this.orderCommentSaveInFlight) {
+    if (this.orderCommentSaveInFlight || this.hasNfaItems()) {
       return;
     }
 
@@ -1012,7 +1022,7 @@ export class DealerShipping extends React.PureComponent<
   };
 
   handleManualFFLInput: () => Promise<void> = async () => {
-    if (this.orderCommentSaveInFlight) {
+    if (this.orderCommentSaveInFlight || this.hasNfaItems()) {
       return;
     }
 
@@ -1064,9 +1074,15 @@ export class DealerShipping extends React.PureComponent<
 
     const selectedDealer = { ...dealer, shouldSaveAddress: false };
     const dealerId = this.getDealerId(selectedDealer);
+    const nfaCart = this.hasNfaItems();
 
-    // API call to track dealer selection for analytics purposes
-    if (dealerId !== undefined) {
+    if (nfaCart && selectedDealer.fflType !== 'nfa') {
+      this.props.onUnhandledError(new Error('Select a dealer for your NFA transfer.'));
+      return Promise.resolve();
+    }
+
+    // The NFA map records selection after validating the dealer.
+    if (dealerId !== undefined && !nfaCart) {
       fetch(
         `https://${process.env.HOST}/store-front/api/${this.props.storeHash}/dealers/${dealerId}/select`,
         {
@@ -1140,7 +1156,10 @@ export class DealerShipping extends React.PureComponent<
     const selectedDealer = this.state.selectedDealer;
     const fflItems = this.getDealerLineItems();
 
-    if (!canCommitDealerConsignment(Boolean(selectedDealer), fflItems.length)) {
+    if (
+      !canCommitDealerConsignment(Boolean(selectedDealer), fflItems.length) ||
+      (this.hasNfaItems() && selectedDealer?.fflType !== 'nfa')
+    ) {
       return false;
     }
 
@@ -1825,7 +1844,7 @@ export class DealerShipping extends React.PureComponent<
                   shouldShowCloseButton={false}
                 >
                   <iframe
-                    src={`https://${process.env.STATIC_HOST}/index.html?store_hash=${this.props.storeHash}&platform=BigCommerce&maps_api_key=${process.env.GOOGLE_MAPS_KEY}`}
+                    src={`https://${process.env.STATIC_HOST}/index.html?store_hash=${this.props.storeHash}&platform=BigCommerce&maps_api_key=${process.env.GOOGLE_MAPS_KEY}${this.hasNfaItems() ? '&ffl_type=nfa' : ''}`}
                     width="100%"
                     height="100%"
                     frameBorder="0"
@@ -1847,7 +1866,7 @@ export class DealerShipping extends React.PureComponent<
             )}
 
             {/* Bypass checkbox appears below the Select Dealer button if bypassOption is true */}
-            {this.state.bypassOption && (
+            {this.state.bypassOption && !this.hasNfaItems() && (
               <div
                 className="bypass-ffl-toggle"
                 style={{ marginBottom: '10px', marginTop: '-10px' }}
@@ -2032,7 +2051,7 @@ export class DealerShipping extends React.PureComponent<
         )}
 
         {/* Show Shipping component if either manual FFL input is enabled or bypassFFL is true */}
-        {(this.state.manualFflInput || this.state.bypassFFL) && (
+        {!this.hasNfaItems() && (this.state.manualFflInput || this.state.bypassFFL) && (
           <Shipping
             cartHasChanged={this.props.cartHasChanged}
             isMultiShippingMode={this.state.bypassFFL ? false : this.props.isMultiShippingMode}
@@ -2167,6 +2186,10 @@ export class DealerShipping extends React.PureComponent<
     this.setState({ isSavingOrderComment: true, orderCommentErrorLimit: undefined });
 
     try {
+      if (this.hasNfaItems()) {
+        await this.confirmCurrentNfaDealer();
+      }
+
       if ((customerMessage ?? '') !== desiredMessage) {
         await updateCheckout({ customerMessage: desiredMessage });
       }
@@ -2195,6 +2218,33 @@ export class DealerShipping extends React.PureComponent<
       }
     }
   };
+
+  private async confirmCurrentNfaDealer(): Promise<void> {
+    const dealer = this.state.selectedDealer;
+    const id = this.getDealerId(dealer);
+    const message = 'This dealer could not be confirmed for your NFA transfer. Please select a dealer again.';
+
+    if (!id || dealer.fflType !== 'nfa') throw new Error(message);
+
+    const response = await fetch(
+      `https://${process.env.HOST}/store-front/api/${this.props.storeHash}/dealers/${id}/select`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ffl_type: 'nfa',
+          license: dealer.fflID,
+          acceptance_confirmed: dealer.nfaAcceptanceConfirmed === true,
+          validate_only: true,
+        }),
+      },
+    );
+    const result = response.ok ? await response.json() : null;
+
+    if (result?.success !== true || this.state.selectedDealer !== dealer) {
+      throw new Error(message);
+    }
+  }
 
   private validateCustomShippingFields: () => boolean = () => {
     let isValid = true;

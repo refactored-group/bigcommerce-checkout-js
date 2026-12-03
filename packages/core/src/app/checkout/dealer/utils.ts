@@ -58,6 +58,7 @@ interface FflStateCondition {
 }
 
 export interface FflProductRestriction {
+  ffl_type?: 'nfa';
   conditions?: FflStateCondition[];
 }
 
