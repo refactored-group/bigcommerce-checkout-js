@@ -3,6 +3,7 @@ import React from 'react';
 
 import { Checkout } from './Checkout';
 import CheckoutStepType from './CheckoutStepType';
+import { pickupCartSignature } from './pickup/pickup';
 import { FulfillmentChoice } from './pickup/PickupShipping';
 
 const customerAddress = {
@@ -34,6 +35,7 @@ const makeCheckout = () => {
       data: {
         getCart: () => cart,
         getCheckout: () => ({ id: cart.id }),
+        getCustomer: () => ({ id: 4, isGuest: false }),
         getConsignments: () => consignments,
       },
     } as any);
@@ -260,6 +262,57 @@ describe('Checkout FFL lifecycle', () => {
 
     expect(navigateToStep).toHaveBeenNthCalledWith(1, CheckoutStepType.Shipping, undefined);
     expect(navigateToStep).toHaveBeenNthCalledWith(2, CheckoutStepType.Shipping);
+  });
+
+  it('returns to Shipping when a previously confirmed dealer company is missing at Payment', () => {
+    const { checkout, props, selectors, setConsignments } = makeCheckout();
+    const license = '6-04-123-01-5F-03791';
+    const address = { ...customerAddress, company: `Example dealer - ${license}` };
+    props.cart.lineItems.physicalItems.push({ id: 'dealer-item', quantity: 1 });
+    const consignment = { id: 'dealer', lineItemIds: ['dealer-item'], shippingAddress: address };
+    setConsignments([consignment]);
+    const subject = checkout as any;
+    checkout.state.selectedFFL = { fflID: license };
+    subject.navigateToStep = jest.fn();
+    subject.handleShippingNextStep(false, {
+      address,
+      cartId: props.cart.id,
+      cartSignature: pickupCartSignature(props.cart),
+      customerIdentityKey: 'customer:4',
+      itemIds: ['dealer-item'],
+      license,
+    });
+    expect(() => subject.fflShippingPreflight(selectors())).not.toThrow();
+
+    setConsignments([{ ...consignment, shippingAddress: { ...address, company: 'Example dealer' } }]);
+    expect(() => subject.fflShippingPreflight(selectors())).toThrow('FFL number');
+    expect(subject.navigateToStep).toHaveBeenLastCalledWith(CheckoutStepType.Shipping);
+    expect(checkout.state.requiresShippingCommentConfirmation).toBe(true);
+
+    subject.navigateToStep.mockClear();
+    props.steps = [
+      { type: CheckoutStepType.Customer },
+      { type: CheckoutStepType.Shipping },
+      { type: CheckoutStepType.Billing },
+    ];
+    checkout.state.activeStepType = CheckoutStepType.Billing;
+    subject.handleConsignmentsUpdated(selectors());
+    expect(subject.navigateToStep).toHaveBeenCalledWith(CheckoutStepType.Shipping);
+  });
+
+  it('keeps wallet checkout out of a potential dealer flow until its shipping is confirmed', () => {
+    const { checkout } = makeCheckout();
+    const subject = checkout as any;
+    checkout.state.hasFflRelatedItems = true;
+    checkout.state.requiresShippingCommentConfirmation = true;
+
+    expect(subject.requiresManagedFflShipping()).toBe(true);
+    checkout.state.appendFflToCompanyName = false;
+    expect(subject.requiresManagedFflShipping()).toBe(false);
+
+    checkout.state.appendFflToCompanyName = true;
+    subject.handleShippingNextStep(false);
+    expect(subject.requiresManagedFflShipping()).toBe(false);
   });
 
   it('re-arms confirmation for note edits without requiring another dealer selection', () => {

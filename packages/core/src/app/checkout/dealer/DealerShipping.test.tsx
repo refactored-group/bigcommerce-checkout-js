@@ -70,6 +70,7 @@ const makeCheckoutSelectors = (
 ) => ({
   data: {
     getCart: () => cart,
+    getCustomer: () => props.customer,
     getCheckout: () => (checkoutId ? { id: checkoutId } : undefined),
     getConsignments: () => consignments,
   },
@@ -140,6 +141,7 @@ const makeProps = (isGuest = false) => {
     fflToOrderComments: false,
     getCheckoutState: jest.fn(),
     getFields: jest.fn().mockReturnValue([]),
+    loadCheckout: jest.fn(),
     loadShippingAddressFields: jest.fn().mockResolvedValue({}),
     loadBillingAddressFields: jest.fn().mockResolvedValue({}),
     loadShippingOptions: jest.fn().mockResolvedValue({}),
@@ -164,6 +166,7 @@ const makeProps = (isGuest = false) => {
   };
 
   props.getCheckoutState.mockImplementation(() => makeCheckoutSelectors(props));
+  props.loadCheckout.mockImplementation(() => Promise.resolve(makeCheckoutSelectors(props)));
   props.fflConsignmentCoordinator = createFflConsignmentCoordinator({
     assignItemsToAddress: props.assignItem,
     deleteConsignment: props.deleteConsignment,
@@ -191,6 +194,7 @@ const makeSubject = (
 
   subject.state = {
     ...subject.state,
+    appendFflToCompanyName: false,
     applyAmmoStateRulesInMixedCarts: true,
     customFirstNameInput: 'Jane',
     customLastNameInput: 'Doe',
@@ -429,6 +433,30 @@ describe('DealerShipping ammo reconciliation', () => {
     expect(subject.props.loadShippingOptions).toHaveBeenCalledTimes(1);
     expect(subject.props.loadBillingAddressFields).toHaveBeenCalledTimes(1);
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('finishes initialization and allows dealer selection when the append setting is %s', async (append) => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ append_ffl_to_company_name: append, with_ammo_subscription: true }),
+    });
+    const { subject, props } = makeSubject();
+    subject.state = {
+      ...subject.state,
+      appendFflToCompanyName: undefined,
+      isLoading: true,
+      selectedDealer: null,
+    };
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(subject.state.isLoading).toBe(false);
+
+    subject.toggleMapSelector();
+    expect(subject.state.showLocator).toBe(true);
+    await subject.selectDealer(confirmedDealer);
+    expect(props.setSelectedFFL).toHaveBeenCalledWith(expect.objectContaining({
+      company: append ? `Example FFL - ${confirmedDealer.fflID}` : 'Example FFL',
+    }));
   });
 
   it('routes a firearm-only cart through the coordinator', async () => {
@@ -1176,6 +1204,41 @@ describe('DealerShipping ammo reconciliation', () => {
     await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
 
     expect(props.navigateNextStep).toHaveBeenCalledWith(false);
+  });
+
+  it('writes the selected license when the iframe company is missing its suffix', async () => {
+    const { props, subject } = makeReadyCommentSubject();
+    subject.state = { ...subject.state, appendFflToCompanyName: true };
+
+    expect(await subject.commitDealerConsignment()).toBe(true);
+    expect(props.consignments[0].shippingAddress.company).toBe(
+      `Example FFL - ${confirmedDealer.fflID}`,
+    );
+  });
+
+  it('requires the exact license in the fresh saved dealer company before advancing', async () => {
+    const company = `Example FFL - ${confirmedDealer.fflID}`;
+    const { props, subject } = makeReadyCommentSubject((nextProps) => {
+      nextProps.fflToOrderComments = false;
+      nextProps.consignments[0].shippingAddress = { ...committedDealerAddress, company };
+    });
+    subject.state = { ...subject.state, appendFflToCompanyName: true };
+    props.loadCheckout.mockResolvedValueOnce(makeCheckoutSelectors(props, {
+      consignments: [{ ...props.consignments[0], shippingAddress: committedDealerAddress }],
+    }));
+
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+    expect(props.loadCheckout).toHaveBeenCalledWith(props.cart.id);
+    expect(props.navigateNextStep).not.toHaveBeenCalled();
+    expect(props.onUnhandledError).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('FFL number'),
+    }));
+
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+    expect(props.navigateNextStep).toHaveBeenCalledWith(false, expect.objectContaining({
+      itemIds: ['gun-1'],
+      license: confirmedDealer.fflID,
+    }));
   });
 
   it('persists the complete customer note and FFL block before navigating', async () => {
