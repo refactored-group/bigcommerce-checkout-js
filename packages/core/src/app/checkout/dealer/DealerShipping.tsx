@@ -45,6 +45,7 @@ import composeFFLCheckoutNotes, {
 } from '../../order/composeFFLCheckoutNotes';
 import stripFFLFromCheckoutNotes from '../../order/stripFFLFromCheckoutNotes';
 import { Form } from '../../ui/form';
+import { fetchCheckoutStoreSettings } from '../loadCheckoutStoreSettings';
 
 import getShippableLineItems from './getShippableLineItems';
 import CountryDropdown from './CountryDropdown';
@@ -55,6 +56,15 @@ import {
   FflCoordinatorResult,
   isSameConsignmentDestination,
 } from './fflConsignmentCoordinator';
+import {
+  FflShippingConfirmation,
+  fflShippingCompanyErrorMessage,
+  formatFflShippingCompany,
+  getCustomerIdentityKey,
+  isFflShippingConfirmed,
+  isFullFflLicense,
+} from './fflShippingCompany';
+import { pickupCartSignature } from '../pickup/pickup';
 import {
   AmmoRoutingDecision,
   ConfirmedAmmoRoutingSession,
@@ -80,9 +90,6 @@ const SDK_FIELD_TO_STATE_KEY: Record<string, string> = {
   city: 'customCityInput',
   postalCode: 'customPostCodeInput',
 };
-
-const getCustomerIdentityKey = (customer: Customer): string =>
-  `${customer.isGuest ? 'guest' : 'customer'}:${customer.id}`;
 
 const Shipping = lazy(() =>
   retry(
@@ -173,6 +180,7 @@ export interface WithCheckoutShippingProps {
   loadShippingAddressFields(): Promise<CheckoutSelectors>;
   loadBillingAddressFields(): Promise<CheckoutSelectors>;
   loadShippingOptions(): Promise<CheckoutSelectors>;
+  loadCheckout(checkoutId: string): Promise<CheckoutSelectors>;
   signOut(options?: CustomerRequestOptions): void;
   updateBillingAddress(address: Partial<Address>): Promise<CheckoutSelectors>;
   createCustomerAddress(address: AddressRequestBody): Promise<CheckoutSelectors>;
@@ -210,6 +218,8 @@ interface DealerProps {
 }
 
 interface DealerState {
+  appendFflToCompanyName?: boolean;
+  storeSettingsFailed: boolean;
   applyAmmoStateRulesInMixedCarts: boolean;
   ammoRoutingError: boolean;
   requiresAmmoRoutingReconciliation: boolean;
@@ -314,11 +324,7 @@ export class DealerShipping extends React.PureComponent<
     const initialLastName = props.customer?.isGuest
       ? currentPageAddress?.lastName || ''
       : props.billingAddress?.lastName || props.customer?.lastName || '';
-    const restoredAmmoState = resolveConfirmedAmmoRoutingSession(
-      props.cart.id,
-      getCustomerIdentityKey(props.customer),
-      props.confirmedAmmoRoutingSession,
-    );
+    const restoredAmmoState = this.getConfirmedAmmoRoutingSession();
 
     this.state = {
       applyAmmoStateRulesInMixedCarts: false,
@@ -364,6 +370,7 @@ export class DealerShipping extends React.PureComponent<
       bypassOption: false,
       bypassText: '',
       useGenericFflRecipientName: false,
+      storeSettingsFailed: false,
     };
 
     this.debouncedAssignCustomShippingAddress = debounce(async () => {
@@ -400,20 +407,22 @@ export class DealerShipping extends React.PureComponent<
       this.startDealerConsignmentCommit();
     }, 500);
 
-    fetch(`https://${process.env.HOST}/store-front/api/stores/${this.props.storeHash}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    })
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`Store settings request failed with status ${res.status}`);
-        }
+    this.loadStoreSettings();
+  }
 
-        return res.json();
-      })
-      .then((data) => {
+  private getConfirmedAmmoRoutingSession(): ConfirmedAmmoRoutingSession | undefined {
+    const { cart, customer, confirmedAmmoRoutingSession } = this.props;
+
+    return resolveConfirmedAmmoRoutingSession(
+      cart.id,
+      getCustomerIdentityKey(customer),
+      confirmedAmmoRoutingSession,
+    );
+  }
+
+  private loadStoreSettings = () => {
+    return fetchCheckoutStoreSettings(this.props.storeHash)
+      .then(async (data) => {
         if (this.isUnmounted) {
           return;
         }
@@ -423,40 +432,51 @@ export class DealerShipping extends React.PureComponent<
 
         this.props.setFFLtoOrderComments(data.ffl_to_order_comments);
         this.props.setWithAmmoSubscription(data.with_ammo_subscription);
-        this.setState(
+        await new Promise<void>((resolve) => this.setState(
           {
+            appendFflToCompanyName: typeof data.append_ffl_to_company_name === 'boolean'
+              ? data.append_ffl_to_company_name
+              : undefined,
+            ammoRoutingError: this.state.storeSettingsFailed ? false : this.state.ammoRoutingError,
             applyAmmoStateRulesInMixedCarts,
             announcement: data.announcement,
             multiShipment: data.multi_shipment,
+            requiresAmmoRoutingReconciliation: this.state.storeSettingsFailed
+              ? false
+              : this.state.requiresAmmoRoutingReconciliation,
+            storeSettingsFailed: false,
             withAmmoSubscription: data.with_ammo_subscription,
             bypassOption: data.bypass_option,
             bypassText: data.bypass_text,
             useGenericFflRecipientName,
           },
-          async () => {
-            let reconciledInitialState = false;
+          resolve,
+        ));
 
-            if (restoredAmmoState && this.hasAmmunition()) {
-              reconciledInitialState = await this.restoreConfirmedAmmoRoutingSession(
-                restoredAmmoState,
-              );
-            }
+        if (this.isUnmounted) {
+          return;
+        }
 
-            if (this.isUnmounted) {
-              return;
-            }
-
-            this.setState({ isLoading: false }, () => {
-              if (
-                !reconciledInitialState &&
-                useGenericFflRecipientName &&
-                this.state.selectedDealer
-              ) {
-                this.startDealerConsignmentCommit();
-              }
-            });
-          },
+        const restoredAmmoState = this.getConfirmedAmmoRoutingSession();
+        const reconciledInitialState = Boolean(
+          restoredAmmoState &&
+          this.hasAmmunition() &&
+          await this.restoreConfirmedAmmoRoutingSession(restoredAmmoState),
         );
+
+        if (this.isUnmounted) {
+          return;
+        }
+
+        this.setState({ isLoading: false }, () => {
+          if (
+            !reconciledInitialState && this.state.selectedDealer &&
+            (useGenericFflRecipientName ||
+              (this.state.appendFflToCompanyName === true && this.requiresExplicitDealerSelection()))
+          ) {
+            this.startDealerConsignmentCommit();
+          }
+        });
       })
       .catch((error) => {
         if (this.isUnmounted) {
@@ -464,16 +484,23 @@ export class DealerShipping extends React.PureComponent<
         }
 
         const settingsError = new Error(
-          'Automatic FFL could not load the store shipping settings. Refresh checkout and try again.',
+          'Automatic FFL could not load the store shipping settings. Select Retry in Shipping.',
         );
         (settingsError as any).cause = error;
         this.setState({
           ammoRoutingError: true,
+          isLoading: false,
           requiresAmmoRoutingReconciliation: true,
+          storeSettingsFailed: true,
         });
         this.props.onUnhandledError(settingsError);
       });
-  }
+  };
+
+  private retryStoreSettings = () => {
+    this.setState({ isLoading: true });
+    void this.loadStoreSettings();
+  };
 
   async componentDidMount(): Promise<void> {
     const {
@@ -1057,7 +1084,7 @@ export class DealerShipping extends React.PureComponent<
   };
 
   toggleMapSelector: () => void = () => {
-    if (this.orderCommentSaveInFlight) {
+    if (this.orderCommentSaveInFlight || this.state.appendFflToCompanyName === undefined) {
       return;
     }
 
@@ -1068,7 +1095,7 @@ export class DealerShipping extends React.PureComponent<
   };
 
   selectDealer: (dealer: any) => Promise<void> = (dealer: any) => {
-    if (this.orderCommentSaveInFlight) {
+    if (this.orderCommentSaveInFlight || this.state.appendFflToCompanyName === undefined) {
       return Promise.resolve();
     }
 
@@ -1131,6 +1158,9 @@ export class DealerShipping extends React.PureComponent<
       recipientName,
       shippingAddress: {
         ...selectedDealer,
+        company: this.state.appendFflToCompanyName && isFullFflLicense(selectedDealer.fflID)
+          ? formatFflShippingCompany(selectedDealer.company, selectedDealer.fflID)
+          : selectedDealer.company,
         country: selectedDealer.country || selectedDealer.localizedCountry || 'United States',
         stateOrProvince: selectedDealer.stateOrProvince || selectedDealer.stateOrProvinceCode || '',
         customFields: selectedDealer.customFields || [],
@@ -1148,7 +1178,7 @@ export class DealerShipping extends React.PureComponent<
    * silently if either input is missing and retries as the customer types.
    *
    * The recipient name lives in shippingAddress.firstName / .lastName. The
-   * `company` value is resolved upstream and preserved from the iframe payload.
+   * `company` value uses the resolved dealer name and the store's license setting.
    */
   commitDealerConsignment: () => Promise<boolean> = async () => {
     if (this.isUnmounted) { return false; }
@@ -1158,8 +1188,14 @@ export class DealerShipping extends React.PureComponent<
 
     if (
       !canCommitDealerConsignment(Boolean(selectedDealer), fflItems.length) ||
-      (this.hasNfaItems() && selectedDealer?.fflType !== 'nfa')
+      (this.hasNfaItems() && selectedDealer?.fflType !== 'nfa') ||
+      this.state.appendFflToCompanyName === undefined
     ) {
+      return false;
+    }
+
+    if (this.state.appendFflToCompanyName && !isFullFflLicense(selectedDealer.fflID)) {
+      onUnhandledError(new Error(fflShippingCompanyErrorMessage));
       return false;
     }
 
@@ -1853,7 +1889,8 @@ export class DealerShipping extends React.PureComponent<
                 <button
                   type="button"
                   className="button button--primary optimizedCheckout-buttonPrimary automaticFfl-dealerButton"
-                  disabled={this.state.isSavingOrderComment}
+                  disabled={this.state.isSavingOrderComment ||
+                    this.state.appendFflToCompanyName === undefined}
                   onClick={this.toggleMapSelector}
                 >
                   {selectedFflAddress ? (
@@ -2050,6 +2087,15 @@ export class DealerShipping extends React.PureComponent<
           />
         )}
 
+        {!this.state.isLoading && (this.state.storeSettingsFailed || this.isFflCompanySettingPending()) && (
+          <div role="alert" className="shipping-form">
+            Dealer settings could not load.{' '}
+            <button type="button" className="button button--small" onClick={this.retryStoreSettings}>
+              Retry
+            </button>
+          </div>
+        )}
+
         {/* Show Shipping component if either manual FFL input is enabled or bypassFFL is true */}
         {!this.hasNfaItems() && (this.state.manualFflInput || this.state.bypassFFL) && (
           <Shipping
@@ -2141,10 +2187,12 @@ export class DealerShipping extends React.PureComponent<
     // A partial non-FFL consignment can already have a quote while restricted ammo
     // is still unassigned and waiting for a dealer.
     if (
+      this.props.isLoading ||
       this.state.isLoading ||
       this.state.isUpdatingShippingData ||
       this.state.ammoRoutingError ||
       this.state.requiresAmmoRoutingReconciliation ||
+      this.isFflCompanySettingPending() ||
       this.requiresExplicitDealerSelection() ||
       this.isAmmoStateSelectionPending() ||
       hasUnassignedLineItems(consignments, cart.lineItems)
@@ -2182,6 +2230,7 @@ export class DealerShipping extends React.PureComponent<
 
     const submittedCartId = cart.id;
     const submittedDealerId = applicableDealer?.fflID;
+    const shippingConfirmation = this.getFflShippingConfirmation();
     this.orderCommentSaveInFlight = true;
     this.setState({ isSavingOrderComment: true, orderCommentErrorLimit: undefined });
 
@@ -2192,6 +2241,25 @@ export class DealerShipping extends React.PureComponent<
 
       if ((customerMessage ?? '') !== desiredMessage) {
         await updateCheckout({ customerMessage: desiredMessage });
+      }
+
+      if (shippingConfirmation) {
+        const savedCheckout = await this.props.loadCheckout(submittedCartId).catch(() => undefined);
+        if (this.isUnmounted) {
+          return;
+        }
+        const currentCheckout = this.props.getCheckoutState();
+        const currentConfirmation = this.getFflShippingConfirmation();
+        if (
+          !isFflShippingConfirmed(savedCheckout, shippingConfirmation) ||
+          !isFflShippingConfirmed(currentCheckout, shippingConfirmation) ||
+          currentConfirmation?.license !== shippingConfirmation.license ||
+          currentConfirmation.itemIds.length !== shippingConfirmation.itemIds.length ||
+          !currentConfirmation.itemIds.every((id) => shippingConfirmation.itemIds.includes(id)) ||
+          !isSameConsignmentDestination(currentConfirmation.address, shippingConfirmation.address)
+        ) {
+          throw new Error(fflShippingCompanyErrorMessage);
+        }
       }
 
       const currentCartId = this.props.getCheckoutState()?.data?.getCart?.()?.id;
@@ -2207,7 +2275,11 @@ export class DealerShipping extends React.PureComponent<
         (this.props.orderCommentDraft === undefined ||
           this.props.orderCommentDraft === orderComment)
       ) {
-        navigateNextStep(false);
+        if (shippingConfirmation) {
+          navigateNextStep(false, shippingConfirmation);
+        } else {
+          navigateNextStep(false);
+        }
       }
     } catch (error) {
       onUnhandledError(error);
@@ -2218,6 +2290,10 @@ export class DealerShipping extends React.PureComponent<
       }
     }
   };
+
+  private isFflCompanySettingPending(): boolean {
+    return this.hasAnyFflItems() && this.state.appendFflToCompanyName === undefined;
+  }
 
   private async confirmCurrentNfaDealer(): Promise<void> {
     const dealer = this.state.selectedDealer;
@@ -2244,6 +2320,27 @@ export class DealerShipping extends React.PureComponent<
     if (result?.success !== true || this.state.selectedDealer !== dealer) {
       throw new Error(message);
     }
+  }
+
+  private getFflShippingConfirmation(): FflShippingConfirmation | undefined {
+    if (
+      this.state.appendFflToCompanyName !== true || !this.hasAnyFflItems() ||
+      this.state.manualFflInput || this.state.bypassFFL || !this.state.selectedDealer
+    ) {
+      return undefined;
+    }
+
+    const dealer = this.state.selectedDealer;
+    const { cart, customer } = this.props;
+
+    return {
+      address: this.resolveDealerShippingAddress(dealer).shippingAddress,
+      cartId: cart.id,
+      cartSignature: pickupCartSignature(cart),
+      customerIdentityKey: getCustomerIdentityKey(customer),
+      itemIds: this.getDealerLineItems().map(({ itemId }) => String(itemId)),
+      license: dealer.fflID,
+    };
   }
 
   private validateCustomShippingFields: () => boolean = () => {
@@ -2307,7 +2404,7 @@ export class DealerShipping extends React.PureComponent<
       return true;
     }
 
-    if (this.requiresExplicitDealerSelection()) {
+    if (this.requiresExplicitDealerSelection() || this.isFflCompanySettingPending()) {
       return true;
     }
 
@@ -2404,6 +2501,7 @@ export function mapToDealerShippingProps({
     loadShippingAddressFields: checkoutService.loadShippingAddressFields,
     loadBillingAddressFields: checkoutService.loadBillingAddressFields,
     loadShippingOptions: checkoutService.loadShippingOptions,
+    loadCheckout: checkoutService.loadCheckout,
     isGuest: customer.isGuest,
     isInitializing: isLoadingShippingCountries() || isLoadingShippingOptions(),
     isLoading,

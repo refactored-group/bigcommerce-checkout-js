@@ -44,6 +44,7 @@ import stripFFLFromCheckoutNotes from '../order/stripFFLFromCheckoutNotes';
 
 export interface PaymentProps {
     pickupPreflight?(state: CheckoutSelectors): Promise<void>;
+    fflShippingPreflight?(state?: CheckoutSelectors): void;
     errorLogger: ErrorLogger;
     isEmbedded?: boolean;
     isUsingMultiShipping?: boolean;
@@ -109,6 +110,7 @@ export class Payment extends Component<
     };
 
     private grandTotalChangeUnsubscribe?: () => void;
+    private submitInFlight = false;
 
     private getContextValue = memoizeOne(() => {
         return {
@@ -447,6 +449,10 @@ export class Payment extends Component<
     };
 
     private handleSubmit: (values: PaymentFormValues) => void = async (values) => {
+        if (this.submitInFlight) {
+            return;
+        }
+
         const {
             defaultMethod,
             loadPaymentMethods,
@@ -468,8 +474,17 @@ export class Payment extends Component<
             selectedMethod &&
             submitFunctions[getUniquePaymentMethodId(selectedMethod.id, selectedMethod.gateway)];
 
+        this.submitInFlight = true;
+
         try {
-            const checkoutState = await loadCheckout();
+            let checkoutState: CheckoutSelectors;
+
+            try {
+                checkoutState = await loadCheckout();
+            } catch (error) {
+                this.props.fflShippingPreflight?.();
+                throw error;
+            }
             const checkout = checkoutState.data.getCheckout();
             const isPickup = hasNativePickup(checkoutState.data.getConsignments());
 
@@ -486,6 +501,8 @@ export class Payment extends Component<
                     await updateCheckout({ customerMessage });
                 }
             }
+
+            this.props.fflShippingPreflight?.(checkoutState);
 
             if (customSubmit) {
                 return await customSubmit(values);
@@ -509,6 +526,8 @@ export class Payment extends Component<
             }
 
             onSubmitError(error);
+        } finally {
+            this.submitInFlight = false;
         }
     };
 

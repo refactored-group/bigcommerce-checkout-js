@@ -63,9 +63,15 @@ import {
     FflConsignmentCoordinator,
     synchronizeCheckoutHandoffPresence,
 } from './dealer/fflConsignmentCoordinator';
+import {
+    FflShippingConfirmation,
+    fflShippingCompanyErrorMessage,
+    getCustomerIdentityKey,
+    isFflShippingConfirmed,
+} from './dealer/fflShippingCompany';
 import { ConfirmedAmmoRoutingSession, FflProductRestriction } from './dealer/utils';
 import PickupController, { initialPickupState, PickupState } from './pickup/PickupController';
-import loadPickupSetting from './pickup/loadPickupSetting';
+import loadCheckoutStoreSettings from './loadCheckoutStoreSettings';
 import loadCategoryEligibility from './pickup/loadCategoryEligibility';
 import resolvePickupZip from './pickup/resolvePickupZip';
 import PickupShipping, { FulfillmentChoice } from './pickup/PickupShipping';
@@ -142,8 +148,7 @@ export const shouldRequireFreshFflSelection = (
     );
 };
 
-export const getCustomerIdentityKey = (customer?: { id: number; isGuest: boolean }): string =>
-    customer ? `${customer.isGuest ? 'guest' : 'customer'}:${customer.id}` : 'customer:none';
+export { getCustomerIdentityKey } from './dealer/fflShippingCompany';
 
 export const shouldResetGuestFflShipping = (
     customer: { isGuest: boolean } | undefined,
@@ -163,6 +168,7 @@ export interface CheckoutProps {
 export interface CheckoutState {
     pickup: PickupState;
     enableInStorePickup: boolean;
+    appendFflToCompanyName?: boolean;
     activeStepType?: CheckoutStepType;
     isBillingSameAsShipping: boolean;
     customerViewType?: CustomerViewType;
@@ -267,6 +273,7 @@ export class Checkout extends Component<
     private customerIdentityKey = 'customer:none';
     private customerIdentityResetKey?: string;
     private customerIdentityResetPromise: Promise<void> = Promise.resolve();
+    private fflShippingConfirmation?: FflShippingConfirmation;
     private fflConsignmentCoordinator: FflConsignmentCoordinator =
         createFflConsignmentCoordinator({
             createConsignments: this.props.createConsignments,
@@ -377,6 +384,39 @@ export class Checkout extends Component<
 
         await this.pickupController.preflight(state);
     };
+
+    private requiresManagedFflShipping(): boolean {
+        return Boolean(this.fflShippingConfirmation) || (
+            this.state.hasFflRelatedItems &&
+            this.state.appendFflToCompanyName !== false &&
+            this.state.requiresShippingCommentConfirmation
+        );
+    }
+
+    private fflShippingPreflight = (state?: CheckoutSelectors): void => {
+        const confirmation = this.fflShippingConfirmation;
+        if (!this.requiresManagedFflShipping()) {
+            return;
+        }
+
+        if (
+            !confirmation ||
+            this.state.requiresShippingCommentConfirmation ||
+            this.state.selectedFFL?.fflID !== confirmation.license ||
+            !isFflShippingConfirmed(state, confirmation) ||
+            !isFflShippingConfirmed(this.props.getCheckoutState(), confirmation)
+        ) {
+            const error = new Error(fflShippingCompanyErrorMessage);
+            this.returnToFflShipping(error);
+            throw error;
+        }
+    };
+
+    private returnToFflShipping(error: Error): void {
+        this.setState({ requiresShippingCommentConfirmation: true });
+        this.navigateToStep(CheckoutStepType.Shipping);
+        this.handleUnhandledError(error);
+    }
 
     componentWillUnmount(): void {
         this.pickupInitialized = false;
@@ -533,7 +573,7 @@ export class Checkout extends Component<
             const errorFlashMessages = data.getFlashMessages('error') || [];
             const storeHash = data.getConfig()?.storeProfile.storeHash || '';
             this.setState({ storeHash });
-            const pickupSetting = loadPickupSetting(storeHash, (error) => this.props.errorLogger.log(error));
+            const storeSettings = loadCheckoutStoreSettings(storeHash, (error) => this.props.errorLogger.log(error));
 
             if (errorFlashMessages.length) {
                 const { language } = this.props;
@@ -621,8 +661,8 @@ export class Checkout extends Component<
                 hasMultiShippingEnabled &&
                 isUsingMultiShipping(consignments, cart.lineItems);
 
-            const enableInStorePickup = await pickupSetting;
-            await new Promise<void>((resolve) => this.setState({ enableInStorePickup }, resolve));
+            const fulfillmentSettings = await storeSettings;
+            await new Promise<void>((resolve) => this.setState(fulfillmentSettings, resolve));
             this.pickupInitialized = true;
             this.pickupController.observe(false);
 
@@ -731,7 +771,7 @@ export class Checkout extends Component<
                     <PromotionBannerList promotions={promotions} />
 
                     {isShowingWalletButtonsOnTop && !this.pickupController.isPickup() &&
-                        !this.hasNfaItems() && this.state.buttonConfigs?.length > 0 && (
+                      !this.hasNfaItems() && !this.requiresManagedFflShipping() && this.state.buttonConfigs?.length > 0 && (
                         <CheckoutButtonContainer
                             checkEmbeddedSupport={this.checkEmbeddedSupport}
                             isPaymentStepActive={isPaymentStepActive}
@@ -807,7 +847,7 @@ export class Checkout extends Component<
                     isEmbedded={isEmbedded()}
                     isSubscribed={isSubscribed}
                     isWalletButtonsOnTop={isShowingWalletButtonsOnTop || this.pickupController.isPickup() ||
-                        this.hasNfaItems()}
+                        this.hasNfaItems() || this.requiresManagedFflShipping()}
                     onAccountCreated={this.navigateToNextIncompleteStep}
                     onChangeViewType={this.setCustomerViewType}
                     onContinueAsGuest={this.navigateToNextIncompleteStep}
@@ -1036,6 +1076,7 @@ export class Checkout extends Component<
                 <LazyContainer loadingSkeleton={<ChecklistSkeleton />}>
                     <Payment
                         pickupPreflight={this.pickupPreflight}
+                        fflShippingPreflight={this.fflShippingPreflight}
                         checkEmbeddedSupport={this.checkEmbeddedSupport}
                         errorLogger={errorLogger}
                         isEmbedded={isEmbedded()}
@@ -1174,14 +1215,14 @@ export class Checkout extends Component<
         this.navigateToStep(CheckoutStepType.Shipping);
     };
 
-    private handleConsignmentsUpdated: (state: CheckoutSelectors) => void = ({ data }) => {
+    private handleConsignmentsUpdated = (state: CheckoutSelectors): void => {
         const { hasSelectedShippingOptions: prevHasSelectedShippingOptions, activeStepType, defaultStepType } =
             this.state;
 
         const { steps } = this.props;
 
         const newHasSelectedShippingOptions = hasSelectedShippingOptions(
-            data.getConsignments() || [],
+            state.data.getConsignments() || [],
         );
 
         const isDefaultStepPaymentOrBilling =
@@ -1194,6 +1235,12 @@ export class Checkout extends Component<
                 findIndex(steps, { type: activeStepType }) || isDefaultStepPaymentOrBilling;
 
         if (
+            isShippingStepFinished && this.fflShippingConfirmation &&
+            !state.data.getOrder?.()?.orderId &&
+            !isFflShippingConfirmed(state, this.fflShippingConfirmation)
+        ) {
+            this.returnToFflShipping(new Error(fflShippingCompanyErrorMessage));
+        } else if (
             prevHasSelectedShippingOptions &&
             !newHasSelectedShippingOptions &&
             isShippingStepFinished
@@ -1305,10 +1352,12 @@ export class Checkout extends Component<
         this.navigateToStep(CheckoutStepType.Customer);
     };
 
-    private handleShippingNextStep: (isBillingSameAsShipping: boolean) => void = (
-        isBillingSameAsShipping,
+    private handleShippingNextStep = (
+        isBillingSameAsShipping: boolean,
+        confirmation?: FflShippingConfirmation,
     ) => {
         if (this.needsPickupConfirmation()) { return; }
+        this.fflShippingConfirmation = confirmation;
         this.setState(
             {
                 isBillingSameAsShipping,

@@ -206,6 +206,29 @@ describe('Payment', () => {
         container.unmount();
     });
 
+    it.each([false, true])('runs FFL shipping preflight before payment submission (custom=%s)', async (custom) => {
+        const submit = jest.spyOn(checkoutService, 'submitOrder').mockResolvedValue(checkoutState);
+        const customSubmit = jest.fn();
+        const error = new Error('Please confirm the FFL shipping address');
+        const fflShippingPreflight = jest.fn(() => { throw error; });
+        const container = mount(<PaymentTest {...defaultProps} fflShippingPreflight={fflShippingPreflight} />);
+        await new Promise((resolve) => process.nextTick(resolve));
+        container.update();
+
+        if (custom) {
+            (container.find(PaymentComponent).instance() as any).setSubmit(selectedPaymentMethod, customSubmit);
+            container.update();
+        }
+
+        await container.find(PaymentForm).prop('onSubmit')!({ paymentProviderRadio: selectedPaymentMethod.id });
+        expect(checkoutService.loadCheckout).toHaveBeenCalled();
+        expect(fflShippingPreflight).toHaveBeenCalledWith(checkoutState);
+        expect(submit).not.toHaveBeenCalled();
+        expect(customSubmit).not.toHaveBeenCalled();
+        expect(defaultProps.onSubmitError).toHaveBeenCalledWith(error);
+        container.unmount();
+    });
+
     it('does not mutate pre-saved comments for a native pickup order', async () => {
         jest.spyOn(checkoutState.data, 'getConsignments').mockReturnValue([
             { ...getConsignment(), selectedShippingOption: undefined, selectedPickupOption: { pickupMethodId: 7 } },
