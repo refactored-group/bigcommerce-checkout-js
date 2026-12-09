@@ -234,7 +234,7 @@ interface DealerState {
   itemAddingAddress: any;
   createCustomerAddressError: any;
   isInitializing?: boolean;
-  announcement: any;
+  announcement: string;
   multiShipment: any;
   ammoStateFFLRequired: boolean | null;
   ammoSelectedState: string;
@@ -439,7 +439,7 @@ export class DealerShipping extends React.PureComponent<
               : undefined,
             ammoRoutingError: this.state.storeSettingsFailed ? false : this.state.ammoRoutingError,
             applyAmmoStateRulesInMixedCarts,
-            announcement: data.announcement,
+            announcement: typeof data.announcement === 'string' ? data.announcement : '',
             multiShipment: data.multi_shipment,
             requiresAmmoRoutingReconciliation: this.state.storeSettingsFailed
               ? false
@@ -1757,6 +1757,16 @@ export class DealerShipping extends React.PureComponent<
       : undefined;
     const currentPageCustomerAddress = this.getCurrentPageCustomerAddressSelection();
     const { itemAddingAddress } = this.state;
+    const dealerMapParams = new URLSearchParams({
+      store_hash: this.props.storeHash,
+      platform: 'BigCommerce',
+      maps_api_key: process.env.GOOGLE_MAPS_KEY ?? '',
+    });
+    if (this.hasNfaItems()) {
+      dealerMapParams.set('ffl_type', 'nfa');
+    }
+    const announcementFragment = new URLSearchParams({ announcement: this.state.announcement });
+    const dealerMapUrl = `https://${process.env.STATIC_HOST}/index.html?${dealerMapParams}#${announcementFragment}`;
 
     return (
       <section className="ffl-section checkout-form">
@@ -1880,7 +1890,7 @@ export class DealerShipping extends React.PureComponent<
                   shouldShowCloseButton={false}
                 >
                   <iframe
-                    src={`https://${process.env.STATIC_HOST}/index.html?store_hash=${this.props.storeHash}&platform=BigCommerce&maps_api_key=${process.env.GOOGLE_MAPS_KEY}${this.hasNfaItems() ? '&ffl_type=nfa' : ''}`}
+                    src={dealerMapUrl}
                     width="100%"
                     height="100%"
                     frameBorder="0"

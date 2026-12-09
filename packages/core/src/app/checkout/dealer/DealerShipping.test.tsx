@@ -516,6 +516,30 @@ describe('DealerShipping ammo reconciliation', () => {
     }));
   });
 
+  it.each(['Check hours & parking #2 — après 4 p.m.', null])(
+    'passes the loaded map message in the iframe fragment (%s)',
+    async (announcement) => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ announcement, append_ffl_to_company_name: false }),
+      });
+      const { subject } = makeSubject();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      subject.toggleMapSelector();
+
+      const previousLodashGlobal = (global as any)._;
+      try {
+        (global as any)._ = { groupBy };
+        const [iframe] = findElementsByType(subject.render(), 'iframe');
+        const url = new URL(iframe.props.src);
+        expect(new URLSearchParams(url.hash.slice(1)).get('announcement')).toBe(announcement ?? '');
+        expect(url.searchParams.has('announcement')).toBe(false);
+      } finally {
+        (global as any)._ = previousLodashGlobal;
+      }
+    },
+  );
+
   it('routes a firearm-only cart through the coordinator', async () => {
     const explicitDealer = {
       ...dealerAddress,
