@@ -417,6 +417,7 @@ describe('DealerShipping ammo reconciliation', () => {
     });
 
     subject.state = { ...subject.state, ammoSelectedState: 'CA' };
+    const reconcile = jest.spyOn(props.fflConsignmentCoordinator, 'reconcile');
     expect((subject as any).requiresExplicitDealerSelection()).toBe(true);
     await (subject as any).handleBypassFFLToggle({ target: { checked: true } });
     expect(subject.state.bypassFFL).toBe(false);
@@ -424,6 +425,9 @@ describe('DealerShipping ammo reconciliation', () => {
     await subject.selectDealer({ ...dealerAddress, fflType: 'nfa' });
     const dealerConsignment = props.consignments.find(({ lineItemIds }) => lineItemIds.includes('nfa-1'));
     expect(dealerConsignment?.lineItemIds.slice().sort()).toEqual(['ammo-1', 'gun-1', 'nfa-1']);
+    expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({
+      handoff: expect.objectContaining({ active: true, containsNfa: true }),
+    }));
     expect((subject as any).requiresExplicitDealerSelection()).toBe(false);
   });
 
@@ -605,6 +609,7 @@ describe('DealerShipping ammo reconciliation', () => {
     expect(handoffPublisher.publish).toHaveBeenCalledWith(
       expect.objectContaining({
         active: true,
+        containsNfa: false,
         dealerId: 42,
         destination: expect.objectContaining({ fflID: 'ffl-firearm-only' }),
       }),

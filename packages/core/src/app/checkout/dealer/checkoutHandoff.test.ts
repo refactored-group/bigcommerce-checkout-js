@@ -87,6 +87,7 @@ describe('checkout handoff client', () => {
     await expect(
       client.update(context, {
         active: true,
+        containsNfa: false,
         dealerId: 42,
         expectedRevision: 3,
         operationId: 'operation-1',
@@ -111,6 +112,7 @@ describe('checkout handoff client', () => {
         body: JSON.stringify({
           active: true,
           dealer_id: 42,
+          contains_nfa: false,
           expected_revision: 3,
           operation_id: 'operation-1',
         }),
@@ -286,6 +288,7 @@ describe('checkout handoff publisher', () => {
     publisher.configure(context);
     publisher.publish({
       active: true,
+      containsNfa: true,
       dealerId: 42,
       destination: dealerAddress,
       itemIds: ['gun-1'],
@@ -296,12 +299,14 @@ describe('checkout handoff publisher', () => {
     expect(client.update.mock.calls.map(([, update]) => update)).toEqual([
       {
         active: true,
+        containsNfa: true,
         dealerId: 42,
         expectedRevision: 2,
         operationId: 'stable-operation-id',
       },
       {
         active: true,
+        containsNfa: true,
         dealerId: 42,
         expectedRevision: 2,
         operationId: 'stable-operation-id',

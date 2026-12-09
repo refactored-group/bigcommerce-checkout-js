@@ -984,6 +984,7 @@ export class DealerShipping extends React.PureComponent<
 
     return {
       active: true,
+      containsNfa: this.hasNfaItems(),
       dealerId,
       destination,
       itemIds: lineItems.map(({ itemId }) => String(itemId)),
