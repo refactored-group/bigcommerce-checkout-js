@@ -456,11 +456,35 @@ describe('DealerShipping ammo reconciliation', () => {
         body: JSON.stringify({
           ffl_type: 'nfa',
           license: confirmedDealer.fflID,
+          cart_id: props.cart.id,
           acceptance_confirmed: true,
           validate_only: true,
         }),
       }));
     expect(props.navigateNextStep).toHaveBeenCalledWith(false);
+  });
+
+  it('uses the final NFA confirmation for the saved SOT field and the comment limit', async () => {
+    const { props, subject } = makeReadyCommentSubject(input => {
+      input.fflProducts = [{ ffl_type: 'nfa' }];
+    });
+    subject.state = {
+      ...subject.state,
+      selectedDealer: { ...confirmedDealer, fflType: 'nfa' },
+    };
+    const reference = 'b'.repeat(64);
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true, json: async () => ({ success: true, sot_order_reference: reference }),
+    });
+    await (subject as any).handleMultiShippingSubmit({ orderComment: 'Hello' });
+    const saved = props.updateCheckout.mock.calls[0][0].customerMessage;
+    const sotField = `|SOT:https://${process.env.HOST}/big_commerce/sot/${reference}`;
+    expect(saved).toBe(`Hello${composeFFLCheckoutNotes('', confirmedDealer)}${sotField}`);
+    const allowed = CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH - (saved.length - 'Hello'.length);
+    props.updateCheckout.mockClear();
+    await (subject as any).handleMultiShippingSubmit({ orderComment: 'x'.repeat(allowed + 1) });
+    expect(props.updateCheckout).not.toHaveBeenCalled();
+    expect(subject.state.orderCommentErrorLimit).toBe(allowed);
   });
 
   beforeEach(() => {

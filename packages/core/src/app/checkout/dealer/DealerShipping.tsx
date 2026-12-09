@@ -2222,32 +2222,39 @@ export class DealerShipping extends React.PureComponent<
     }
 
     const customerOnlyMessage = stripFFLFromCheckoutNotes(orderComment);
-    const applicableDealer =
-      this.props.fflToOrderComments && this.props.selectedFFL && this.getFFLItems().length > 0
-        ? this.props.selectedFFL
-        : undefined;
-    const desiredMessage = composeFFLCheckoutNotes(customerOnlyMessage, applicableDealer);
-    const generatedLength = desiredMessage.length - customerOnlyMessage.length;
-
-    if (desiredMessage.length > CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH) {
-      this.setState({
-        orderCommentErrorLimit: Math.max(
-          0,
-          CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH - generatedLength,
-        ),
-      });
-      return;
-    }
-
     const submittedCartId = cart.id;
-    const submittedDealerId = applicableDealer?.fflID;
     const shippingConfirmation = this.getFflShippingConfirmation();
     this.orderCommentSaveInFlight = true;
     this.setState({ isSavingOrderComment: true, orderCommentErrorLimit: undefined });
 
     try {
-      if (this.hasNfaItems()) {
-        await this.confirmCurrentNfaDealer();
+      const sotOrderReference = this.hasNfaItems()
+        ? await this.confirmCurrentNfaDealer()
+        : undefined;
+      if (this.isUnmounted || this.props.cart.id !== submittedCartId) {
+        return;
+      }
+
+      const applicableDealer =
+        this.props.fflToOrderComments && this.props.selectedFFL && this.getFFLItems().length > 0
+          ? this.props.selectedFFL
+          : undefined;
+      const submittedDealerId = applicableDealer?.fflID;
+      const desiredMessage = composeFFLCheckoutNotes(
+        customerOnlyMessage,
+        applicableDealer,
+        sotOrderReference,
+      );
+      const generatedLength = desiredMessage.length - customerOnlyMessage.length;
+
+      if (desiredMessage.length > CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH) {
+        this.setState({
+          orderCommentErrorLimit: Math.max(
+            0,
+            CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH - generatedLength,
+          ),
+        });
+        return;
       }
 
       if ((customerMessage ?? '') !== desiredMessage) {
@@ -2306,7 +2313,7 @@ export class DealerShipping extends React.PureComponent<
     return this.hasAnyFflItems() && this.state.appendFflToCompanyName === undefined;
   }
 
-  private async confirmCurrentNfaDealer(): Promise<void> {
+  private async confirmCurrentNfaDealer(): Promise<string | undefined> {
     const dealer = this.state.selectedDealer;
     const id = this.getDealerId(dealer);
     const message = 'This dealer could not be confirmed for your NFA transfer. Please select a dealer again.';
@@ -2321,6 +2328,7 @@ export class DealerShipping extends React.PureComponent<
         body: JSON.stringify({
           ffl_type: 'nfa',
           license: dealer.fflID,
+          cart_id: this.props.cart.id,
           acceptance_confirmed: dealer.nfaAcceptanceConfirmed === true,
           validate_only: true,
         }),
@@ -2328,9 +2336,13 @@ export class DealerShipping extends React.PureComponent<
     );
     const result = response.ok ? await response.json() : null;
 
-    if (result?.success !== true || this.state.selectedDealer !== dealer) {
+    if (
+      result?.success !== true || this.state.selectedDealer !== dealer ||
+      (this.props.fflToOrderComments && this.props.selectedFFL && this.props.selectedFFL.fflID !== dealer.fflID)
+    ) {
       throw new Error(message);
     }
+    return result.sot_order_reference;
   }
 
   private getFflShippingConfirmation(): FflShippingConfirmation | undefined {

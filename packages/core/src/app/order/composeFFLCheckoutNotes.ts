@@ -30,6 +30,7 @@ const months: Record<string, string> = {
 export default function composeFFLCheckoutNotes(
   message = '',
   selectedFFL?: FFLCheckoutDealer | null,
+  sotOrderReference?: string,
 ): string {
   const customerMessage = stripFFLFromCheckoutNotes(message);
 
@@ -50,8 +51,12 @@ export default function composeFFLCheckoutNotes(
     ? `|Certificate:https://certificate.automaticffl.com/${selectedFFL.uuid}`
     : '';
 
+  const sotField = sotOrderReference && /^[a-f0-9]{64}$/.test(sotOrderReference)
+    ? `|SOT:https://${process.env.HOST}/big_commerce/sot/${sotOrderReference}`
+    : '';
+
   return (
     `${customerMessage}|FFL#${selectedFFL.fflID}` +
-    `|Expiration:${expiryMonth}/01/${expiryYear}|EZcheck:${atfLink}${certificateURL}`
+    `|Expiration:${expiryMonth}/01/${expiryYear}|EZcheck:${atfLink}${certificateURL}${sotField}`
   );
 }

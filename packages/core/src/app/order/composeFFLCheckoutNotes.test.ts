@@ -16,6 +16,28 @@ describe('composeFFLCheckoutNotes', () => {
     );
   });
 
+  it('places the optional SOT after EZcheck or Certificate and replaces it on reconfirmation', () => {
+    const reference = 'a'.repeat(64);
+    const sot = `|SOT:https://app-stage.automaticffl.com/big_commerce/sot/${reference}`;
+    const certificate = '|Certificate:https://certificate.automaticffl.com/certificate-uuid';
+    const previousHost = process.env.HOST;
+    process.env.HOST = 'app-stage.automaticffl.com';
+
+    try {
+      for (const [ffl, cert] of [[dealer, ''], [{ ...dealer, uuid: 'certificate-uuid' }, certificate]] as const) {
+        const note = composeFFLCheckoutNotes('Call first', ffl, reference);
+
+        expect(note).toBe(`Call first${block}${cert}${sot}`);
+        expect(composeFFLCheckoutNotes(note, ffl, reference)).toBe(note);
+        expect(composeFFLCheckoutNotes(note, dealer)).toBe(`Call first${block}`);
+        expect(composeFFLCheckoutNotes(`${note} suffix`)).toBe('Call first suffix');
+      }
+    } finally {
+      if (previousHost === undefined) delete process.env.HOST;
+      else process.env.HOST = previousHost;
+    }
+  });
+
   it('replaces repeated old blocks and is idempotent', () => {
     const oldBlock =
       '|FFL#1-23-456-01-7A-00001|Expiration:01/01/2027|EZcheck:https://fflezcheck.atf.gov/FFLEzCheck/fflSearch?licsRegn=1&licsDis=23&licsSeq=00001';
