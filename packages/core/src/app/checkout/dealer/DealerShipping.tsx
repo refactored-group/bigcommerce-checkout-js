@@ -222,6 +222,7 @@ interface DealerState {
   storeSettingsFailed: boolean;
   applyAmmoStateRulesInMixedCarts: boolean;
   ammoRoutingError: boolean;
+  isGuestCustomerAddressPending: boolean;
   requiresAmmoRoutingReconciliation: boolean;
   showAmmoFflNotice: boolean;
   ammoFflNoticeState: string;
@@ -310,6 +311,7 @@ export class DealerShipping extends React.PureComponent<
   private debouncedAssignAddress: any;
   private isUnmounted = false;
   private orderCommentSaveInFlight = false;
+  private customerAddressRevision = 0;
 
   constructor(props: any) {
     super(props);
@@ -329,6 +331,7 @@ export class DealerShipping extends React.PureComponent<
     this.state = {
       applyAmmoStateRulesInMixedCarts: false,
       ammoRoutingError: false,
+      isGuestCustomerAddressPending: false,
       requiresAmmoRoutingReconciliation: false,
       ammoSelectedState: restoredAmmoState?.stateCode ?? '',
       ammoStateFFLRequired: null,
@@ -375,6 +378,19 @@ export class DealerShipping extends React.PureComponent<
 
     this.debouncedAssignCustomShippingAddress = debounce(async () => {
       const stateOrProvinceCode = this.state.ammoSelectedState;
+      if (
+        this.usesGuestAmmoStatePicker() &&
+        (
+          this.state.ammoStateFFLRequired !== false ||
+          !stateOrProvinceCode ||
+          !this.state.customAddressLine1Input.trim() ||
+          !this.state.customCityInput.trim() ||
+          !this.state.customPostCodeInput.trim()
+        )
+      ) {
+        return;
+      }
+
       const stateOrProvince =
         this.props.countries
           .find(({ code }) => code === 'US')
@@ -722,6 +738,10 @@ export class DealerShipping extends React.PureComponent<
   }
 
   private getExplicitlySelectedCustomerAddress(address?: Address): Address | undefined {
+    if (this.state.isGuestCustomerAddressPending) {
+      return undefined;
+    }
+
     const currentPageSelection = this.getCurrentPageCustomerAddressSelection();
 
     if (currentPageSelection) {
@@ -898,6 +918,8 @@ export class DealerShipping extends React.PureComponent<
           ammoRoutingError: false,
           ammoSelectedState: stateCode,
           ammoStateFFLRequired: decision === 'pending' ? null : decision === 'ffl',
+          isGuestCustomerAddressPending:
+            this.usesGuestAmmoStatePicker() && requiresCustomerAddress && !customerAddress,
           requiresAmmoRoutingReconciliation: requiresCustomerAddress && !customerAddress,
         } as DealerState,
         resolve,
@@ -925,6 +947,7 @@ export class DealerShipping extends React.PureComponent<
     unassignedLineItems: Array<{ itemId: string; quantity: number }> = [],
     handoff?: CheckoutHandoffIntent,
   ): Promise<FflCoordinatorResult> => {
+    const addressRevision = this.customerAddressRevision;
     if (!this.isUnmounted) {
       this.setState({ ammoRoutingError: false, isUpdatingShippingData: true });
     }
@@ -939,7 +962,11 @@ export class DealerShipping extends React.PureComponent<
       unassignedItemIds: unassignedLineItems.map(({ itemId }) => String(itemId)),
     });
 
-    if (!this.isUnmounted && result.status !== 'superseded') {
+    if (this.isUnmounted || addressRevision !== this.customerAddressRevision) {
+      return { status: 'superseded' };
+    }
+
+    if (result.status !== 'superseded') {
       this.setState({ isUpdatingShippingData: false });
     }
 
@@ -1269,7 +1296,7 @@ export class DealerShipping extends React.PureComponent<
     });
   };
 
-  onChangeCustomShippingField: () => void = (value, fieldId) => {
+  onChangeCustomShippingField = (value: string, fieldId: string): void => {
     const fieldIdToStateMap = {
       firstNameInput: 'customFirstNameInput',
       lastNameInput: 'customLastNameInput',
@@ -1284,18 +1311,32 @@ export class DealerShipping extends React.PureComponent<
     const stateKey = fieldIdToStateMap[fieldId];
     const stateKeyError = `${stateKey}Error`;
 
+    const editingGuestAddress =
+      this.usesGuestAmmoStatePicker() && this.state.ammoStateFFLRequired === false;
+    const addressRevision = editingGuestAddress
+      ? this.supersedeCustomerAddressUpdate()
+      : this.customerAddressRevision;
+
     this.setState(
       {
         [stateKey]: value,
         [stateKeyError]: false,
+        ...(editingGuestAddress && {
+          isGuestCustomerAddressPending: true,
+          isUpdatingShippingData: false,
+        }),
       },
       () => {
+        if (addressRevision !== this.customerAddressRevision) {
+          return;
+        }
+
         const requirements = this.getFieldRequirements();
         const allRequiredFilled = Object.entries(requirements).every(
           ([key, isRequired]) => !isRequired || this.state[key],
         );
 
-        if (allRequiredFilled) {
+        if (allRequiredFilled && (!this.usesGuestAmmoStatePicker() || editingGuestAddress)) {
           this.debouncedAssignCustomShippingAddress();
         }
 
@@ -1370,7 +1411,10 @@ export class DealerShipping extends React.PureComponent<
         }
 
         if (confirmAmmoRoutingOnSuccess) {
-          this.setState({ requiresAmmoRoutingReconciliation: false });
+          this.setState({
+            isGuestCustomerAddressPending: false,
+            requiresAmmoRoutingReconciliation: false,
+          });
         }
 
         if (clearRoutingErrorOnSuccess) {
@@ -1419,6 +1463,7 @@ export class DealerShipping extends React.PureComponent<
       ammoRoutingError: false,
       ammoSelectedState: normalizedStateCode,
       ammoStateFFLRequired,
+      isGuestCustomerAddressPending: this.usesGuestAmmoStatePicker() && requiresCustomerAddress,
       isUpdatingShippingData: true,
       requiresAmmoRoutingReconciliation: false,
       selectedDealer: retainedDealer,
@@ -1438,6 +1483,16 @@ export class DealerShipping extends React.PureComponent<
     if (requiresCustomerAddress && !customerAddress) {
       this.setState({
         ...newState,
+        ...(newState.isGuestCustomerAddressPending && decision === 'standard' && {
+          customAddressLine1Input: '',
+          customAddressLine1InputError: false,
+          customAddressLine2Input: '',
+          customAddressLine2InputError: false,
+          customCityInput: '',
+          customCityInputError: false,
+          customPostCodeInput: '',
+          customPostCodeInputError: false,
+        }),
         isUpdatingShippingData: false,
         requiresAmmoRoutingReconciliation: true,
         showAmmoFflNotice: false,
@@ -1585,6 +1640,7 @@ export class DealerShipping extends React.PureComponent<
 
     this.setState((state) => ({
       ammoRoutingError: false,
+      isGuestCustomerAddressPending: false,
       isUpdatingShippingData: false,
       requiresAmmoRoutingReconciliation: false,
       showAmmoFflNotice: state.showAmmoFflNotice,
@@ -1637,9 +1693,38 @@ export class DealerShipping extends React.PureComponent<
   private getUsSubdivisions = () =>
     this.props.countries.find(({ code }) => code === 'US')?.subdivisions || EMPTY_ARRAY;
 
+  private usesGuestAmmoStatePicker(): boolean {
+    return (
+      this.props.customer.isGuest &&
+      this.state.withAmmoSubscription &&
+      this.hasOnlyAmmunition() &&
+      !this.state.bypassFFL
+    );
+  }
+
+  private supersedeCustomerAddressUpdate(): number {
+    this.debouncedAssignCustomShippingAddress.cancel();
+    this.props.fflConsignmentCoordinator.supersedePendingShipping();
+    return ++this.customerAddressRevision;
+  }
+
   validateSelectedState: (event: any) => void = async (event) => {
-    const stateCode = event.target.value;
-    await this.reconcileAmmoRouting(stateCode);
+    const stateCode = event.target.value.trim().toUpperCase();
+    let address: Address | undefined;
+
+    if (this.usesGuestAmmoStatePicker()) {
+      this.supersedeCustomerAddressUpdate();
+      const confirmedAddress = this.getConfirmedAmmoRoutingSession()?.confirmedCustomerAddress;
+      if (
+        confirmedAddress?.countryCode === 'US' &&
+        confirmedAddress.stateOrProvinceCode?.trim().toUpperCase() === stateCode &&
+        isValidAddress(confirmedAddress, this.props.getFields(confirmedAddress.countryCode))
+      ) {
+        address = confirmedAddress;
+      }
+    }
+
+    await this.reconcileAmmoRouting(stateCode, address);
   };
 
   /**
@@ -1663,6 +1748,10 @@ export class DealerShipping extends React.PureComponent<
       return onUnhandledError(new AssignItemInvalidAddressError());
     }
 
+    const addressRevision = this.usesGuestAmmoStatePicker()
+      ? this.supersedeCustomerAddressUpdate()
+      : this.customerAddressRevision;
+
     // Guest checkouts start with blank recipient fields. Reuse the completed
     // shipping address name before moving restricted ammo to the selected FFL;
     // preserve any name the customer already entered above the consignments.
@@ -1682,6 +1771,10 @@ export class DealerShipping extends React.PureComponent<
       await new Promise<void>((resolve) => {
         this.setState(recipientName as DealerState, resolve);
       });
+    }
+
+    if (this.isUnmounted || addressRevision !== this.customerAddressRevision) {
+      return;
     }
 
     if (this.hasAmmunition() && this.state.withAmmoSubscription) {
@@ -1757,7 +1850,7 @@ export class DealerShipping extends React.PureComponent<
         )
       : undefined;
     const currentPageCustomerAddress = this.getCurrentPageCustomerAddressSelection();
-    const { itemAddingAddress } = this.state;
+    const { isGuestCustomerAddressPending, itemAddingAddress } = this.state;
     const dealerMapParams = new URLSearchParams({
       store_hash: this.props.storeHash,
       platform: 'BigCommerce',
@@ -1823,16 +1916,13 @@ export class DealerShipping extends React.PureComponent<
           )}
 
         {/* If there's no firearm but we have ammo items, show the state dropdown if subscription is active */}
-        {this.hasOnlyAmmunition() &&
-          this.state.withAmmoSubscription &&
-          customer.isGuest &&
-          !this.state.bypassFFL && (
-            <StatesDropdown
-              selectedState={this.state.ammoSelectedState}
-              subdivisions={this.getUsSubdivisions()}
-              validateSelectedState={this.validateSelectedState}
-            />
-          )}
+        {this.usesGuestAmmoStatePicker() && (
+          <StatesDropdown
+            selectedState={this.state.ammoSelectedState}
+            subdivisions={this.getUsSubdivisions()}
+            validateSelectedState={this.validateSelectedState}
+          />
+        )}
 
         {/* ========== FFL Consignment Area ========== */}
         {this.hasFirearms() || (this.hasOnlyAmmunition() && this.state.ammoStateFFLRequired) ? (
@@ -1998,14 +2088,33 @@ export class DealerShipping extends React.PureComponent<
                           </div>
                           {index + 1 === groupedItemsWithoutFFLEntries.length &&
                             !(!customer.isGuest && this.hasOnlyAmmunition()) && (
-                              <AddressSelect
-                                addresses={customer.addresses}
-                                onSelectAddress={this.handleSelectAddress}
-                                onUseNewAddress={this.handleUseNewAddress}
-                                selectedAddress={this.getExplicitlySelectedCustomerAddress(
-                                  items[0].consignment?.shippingAddress,
-                                )}
-                              />
+                              isGuestCustomerAddressPending ? (
+                                <div>
+                                  <p role="status">
+                                    <TranslatedString id="shipping.guest_shipping_address_required" />
+                                  </p>
+                                  <button
+                                    className="button button--secondary"
+                                    data-test="guest-shipping-address-action"
+                                    disabled={this.state.isUpdatingShippingData}
+                                    onClick={() =>
+                                      this.handleUseNewAddress(undefined, items[0].id, items[0].key)
+                                    }
+                                    type="button"
+                                  >
+                                    <TranslatedString id="address.enter_address_action" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <AddressSelect
+                                  addresses={customer.addresses}
+                                  onSelectAddress={this.handleSelectAddress}
+                                  onUseNewAddress={this.handleUseNewAddress}
+                                  selectedAddress={this.getExplicitlySelectedCustomerAddress(
+                                    items[0].consignment?.shippingAddress,
+                                  )}
+                                />
+                              )
                             )}
                         </div>
                       ))
@@ -2055,28 +2164,35 @@ export class DealerShipping extends React.PureComponent<
         {this.state.ammoStateFFLRequired === false &&
           customer.isGuest &&
           this.hasOnlyAmmunition() && (
-            <CustomShippingForm
-              onChangeCustomShippingField={this.onChangeCustomShippingField}
-              companyInput={this.state.customCompanyInput}
-              companyInputError={this.state.customCompanyInputError}
-              phoneInput={this.state.customPhoneInput}
-              phoneInputError={this.state.customPhoneInputError}
-              fieldRequirements={this.getFieldRequirements()}
-              addressLine1Input={this.state.customAddressLine1Input}
-              addressLine1InputError={this.state.customAddressLine1InputError}
-              addressLine2Input={this.state.customAddressLine2Input}
-              addressLine2InputError={this.state.customAddressLine2InputError}
-              cityInput={this.state.customCityInput}
-              cityInputError={this.state.customCityInputError}
-              postCodeInput={this.state.customPostCodeInput}
-              postCodeInputError={this.state.customPostCodeInputError}
-              countryDropdown={
-                <CountryDropdown
-                  countries={countries}
-                  selectedCountry="US" // Default to US
-                />
-              }
-            />
+            <>
+              {isGuestCustomerAddressPending && (
+                <p role="status">
+                  <TranslatedString id="shipping.guest_shipping_address_required" />
+                </p>
+              )}
+              <CustomShippingForm
+                onChangeCustomShippingField={this.onChangeCustomShippingField}
+                companyInput={this.state.customCompanyInput}
+                companyInputError={this.state.customCompanyInputError}
+                phoneInput={this.state.customPhoneInput}
+                phoneInputError={this.state.customPhoneInputError}
+                fieldRequirements={this.getFieldRequirements()}
+                addressLine1Input={this.state.customAddressLine1Input}
+                addressLine1InputError={this.state.customAddressLine1InputError}
+                addressLine2Input={this.state.customAddressLine2Input}
+                addressLine2InputError={this.state.customAddressLine2InputError}
+                cityInput={this.state.customCityInput}
+                cityInputError={this.state.customCityInputError}
+                postCodeInput={this.state.customPostCodeInput}
+                postCodeInputError={this.state.customPostCodeInputError}
+                countryDropdown={
+                  <CountryDropdown
+                    countries={countries}
+                    selectedCountry="US" // Default to US
+                  />
+                }
+              />
+            </>
           )}
 
         {!this.state.manualFflInput && !this.state.bypassFFL && (
@@ -2091,6 +2207,7 @@ export class DealerShipping extends React.PureComponent<
             shouldDisableSubmit={this.shouldDisableSubmit()}
             shouldShowOrderComments={shouldShowOrderComments}
             shouldShowShippingOptions={
+              !isGuestCustomerAddressPending &&
               !this.requiresExplicitDealerSelection() &&
               !this.isAmmoStateSelectionPending() &&
               !hasUnassignedLineItems(consignments, cart.lineItems)
@@ -2136,11 +2253,7 @@ export class DealerShipping extends React.PureComponent<
     this.setState({ showAmmoFflNotice: false });
   };
 
-  private handleUseNewAddress: (address: Address, itemId: string, itemKey: string) => void = (
-    address,
-    itemId,
-    itemKey,
-  ) => {
+  private handleUseNewAddress = (_address: Address | undefined, itemId: string, itemKey: string): void => {
     this.setState({
       itemAddingAddress: {
         key: itemKey,
@@ -2202,6 +2315,7 @@ export class DealerShipping extends React.PureComponent<
       this.state.isLoading ||
       this.state.isUpdatingShippingData ||
       this.state.ammoRoutingError ||
+      this.state.isGuestCustomerAddressPending ||
       this.state.requiresAmmoRoutingReconciliation ||
       this.isFflCompanySettingPending() ||
       this.requiresExplicitDealerSelection() ||
@@ -2438,7 +2552,8 @@ export class DealerShipping extends React.PureComponent<
       isAmmoStateSelectionPending: this.isAmmoStateSelectionPending(),
       isLoading: isLoading || isStoreSettingsLoading || isSavingOrderComment,
       isUpdatingShippingData,
-      requiresAmmoRoutingReconciliation: this.state.requiresAmmoRoutingReconciliation,
+      requiresAmmoRoutingReconciliation:
+        this.state.isGuestCustomerAddressPending || this.state.requiresAmmoRoutingReconciliation,
     });
   };
 }

@@ -141,6 +141,7 @@ const makeProps = (isGuest = false) => {
     fflProducts: [{ conditions: [{ states: ['CA', 'NY'], type: 'ship_state' }] }] as FflProductRestriction[],
     fflToOrderComments: false,
     getCheckoutState: jest.fn(),
+    getBillingFields: jest.fn().mockReturnValue([]),
     getFields: jest.fn().mockReturnValue([]),
     loadCheckout: jest.fn(),
     loadShippingAddressFields: jest.fn().mockResolvedValue({}),
@@ -387,20 +388,227 @@ const makeAmmoOnlySubject = () => {
   return result;
 };
 
-const getShippingFooterProps = (subject: DealerShipping) => {
+const makeGuestMixedAddressSubject = (address = customerAddress, confirmAddress = true) => {
+  const result = makeSubject(true, (props) => {
+    const requiresDealer = address.stateOrProvinceCode === 'CA';
+    const freeShipping = {
+      availableShippingOptions: [{ id: 'free' }],
+      selectedShippingOption: { id: 'free' },
+    };
+
+    props.fflConsignmentItems = [];
+    props.cart.lineItems.physicalItems = [
+      { addedByPromotion: false, id: 'ammo-1', parentId: null, quantity: 2 },
+      { addedByPromotion: false, id: 'regular-1', parentId: null, quantity: 1 },
+    ];
+    props.consignments = [
+      {
+        ...freeShipping,
+        id: 'customer-consignment',
+        lineItemIds: requiresDealer ? ['regular-1'] : ['ammo-1', 'regular-1'],
+        shippingAddress: address,
+      },
+    ];
+    if (requiresDealer) {
+      props.consignments.push({
+        ...freeShipping,
+        id: 'dealer-consignment',
+        lineItemIds: ['ammo-1'],
+        shippingAddress: committedDealerAddress,
+      });
+    }
+
+    if (confirmAddress) {
+      props.confirmedAmmoRoutingSession = {
+        cartId: props.cart.id,
+        confirmedCustomerAddress: address,
+        customerIdentityKey: 'guest:0',
+        stateCode: address.stateOrProvinceCode,
+      };
+    }
+  });
+  const { subject } = result;
+
+  subject.state = {
+    ...subject.state,
+    ...(confirmAddress ? (subject as any).getCustomerAddressState(address) : {}),
+    ammoSelectedState: confirmAddress ? address.stateOrProvinceCode : '',
+    ammoStateFFLRequired: confirmAddress ? address.stateOrProvinceCode === 'CA' : null,
+  };
+
+  return result;
+};
+
+const renderDealerShipping = (subject: DealerShipping) => {
   const previousLodashGlobal = (global as any)._;
 
   try {
     (global as any)._ = { groupBy };
 
-    return subject
-      .render()
-      .props.children.find((child: any) => child?.props?.shouldShowShippingOptions !== undefined)
-      .props;
+    return subject.render();
   } finally {
     (global as any)._ = previousLodashGlobal;
   }
 };
+
+const getShippingFooterProps = (subject: DealerShipping) =>
+  renderDealerShipping(subject).props.children.find(
+    (child: any) => child?.props?.shouldShowShippingOptions !== undefined,
+  ).props;
+
+const getGuestShippingAddressButton = (subject: DealerShipping) =>
+  findElementsByType(renderDealerShipping(subject), 'button').find(
+    ({ props }) => props['data-test'] === 'guest-shipping-address-action',
+  );
+
+describe('DealerShipping guest shipping state changes', () => {
+  it('offers a direct address action and withholds the previous address and shipping rates', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject();
+    expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(false);
+
+    await subject.validateSelectedState({ target: { value: 'CA' } });
+
+    expect(getShippingFooterProps(subject)).toMatchObject({
+      shouldDisableSubmit: true,
+      shouldShowShippingOptions: false,
+    });
+    expect((subject as any).getExplicitlySelectedCustomerAddress(customerAddress)).toBeUndefined();
+    expect(props.assignItem).not.toHaveBeenCalled();
+
+    getGuestShippingAddressButton(subject).props.onClick();
+    expect(findElementsByType(renderDealerShipping(subject), AddressFormModal)[0].props.isOpen)
+      .toBe(true);
+    (subject as any).handleCloseAddAddressForm();
+    expect(getGuestShippingAddressButton(subject)).toBeDefined();
+    expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(true);
+  });
+
+  it('reconciles a full replacement address and waits for the current shipping rate', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject();
+    const updatedAddress = { ...customerAddress, address1: '101 Customer Way' };
+
+    await subject.validateSelectedState({ target: { value: 'CA' } });
+    getGuestShippingAddressButton(subject).props.onClick();
+    await (subject as any).handleSaveAddress({
+      ...updatedAddress,
+      customFields: {},
+      shouldSaveAddress: true,
+    });
+
+    expect(subject.state.ammoSelectedState).toBe('TX');
+    expect(props.consignments).toEqual([
+      expect.objectContaining({
+        lineItemIds: ['ammo-1', 'regular-1'],
+        shippingAddress: expect.objectContaining({ address1: '101 Customer Way' }),
+      }),
+    ]);
+    expect(getShippingFooterProps(subject)).toMatchObject({
+      shouldDisableSubmit: true,
+      shouldShowShippingOptions: true,
+    });
+    Object.assign(props.consignments[0], {
+      availableShippingOptions: [{ id: 'current-free' }],
+      selectedShippingOption: { id: 'current-free' },
+    });
+    expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(false);
+    expect(props.createCustomerAddress).not.toHaveBeenCalled();
+  });
+
+  it('returns to the checkout-confirmed address when the guest reselects its state', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject();
+
+    await subject.validateSelectedState({ target: { value: 'CA' } });
+    await subject.validateSelectedState({ target: { value: 'TX' } });
+
+    expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(false);
+    expect(props.confirmAmmoRoutingSession).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmedCustomerAddress: customerAddress, stateCode: 'TX' }),
+    );
+    expect(props.assignItem).not.toHaveBeenCalled();
+  });
+
+  it('does not use the persisted checkout address when there is no guest confirmation', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject(customerAddress, false);
+
+    await subject.validateSelectedState({ target: { value: 'TX' } });
+
+    expect(props.confirmAmmoRoutingSession).not.toHaveBeenCalled();
+    expect(getShippingFooterProps(subject)).toMatchObject({
+      shouldDisableSubmit: true,
+      shouldShowShippingOptions: false,
+    });
+  });
+
+  it('keeps the address action available if saving the new address fails', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject();
+
+    await subject.validateSelectedState({ target: { value: 'CA' } });
+    getGuestShippingAddressButton(subject).props.onClick();
+    props.assignItem.mockRejectedValueOnce(makeRequestError(400));
+    await (subject as any).handleSaveAddress({
+      ...californiaCustomerAddress,
+      customFields: {},
+      shouldSaveAddress: true,
+    });
+
+    expect(props.onUnhandledError).toHaveBeenCalled();
+    expect(getGuestShippingAddressButton(subject)).toBeDefined();
+    expect(getShippingFooterProps(subject).shouldShowShippingOptions).toBe(false);
+    expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(true);
+  });
+
+  it('does not treat a previous street or postal code as part of a new inline address', async () => {
+    const { props, subject } = makeGuestMixedAddressSubject(californiaCustomerAddress);
+
+    await subject.validateSelectedState({ target: { value: 'TX' } });
+    subject.onChangeCustomShippingField('Janet', 'firstNameInput');
+    await (subject as any).debouncedAssignCustomShippingAddress.flush();
+
+    expect(subject.state.customAddressLine1Input).toBe('');
+    expect(subject.state.customCityInput).toBe('');
+    expect(subject.state.customPostCodeInput).toBe('');
+    expect(subject.state.customFirstNameInput).toBe('Janet');
+    expect(props.assignItem).not.toHaveBeenCalled();
+  });
+
+  it.each(['inline', 'modal'])('ignores a delayed %s address result after a state-only change', async (editor) => {
+    const { props, subject } = makeGuestMixedAddressSubject(
+      editor === 'modal' ? californiaCustomerAddress : customerAddress,
+    );
+    let startAssignment: () => void = () => undefined;
+    let finishAssignment: () => void = () => undefined;
+    const assignmentStarted = new Promise<void>((resolve) => { startAssignment = resolve; });
+    const finish = new Promise<void>((resolve) => { finishAssignment = resolve; });
+    installStatefulConsignmentSdk(props, async () => {
+      startAssignment();
+      await finish;
+    });
+
+    let saving: Promise<unknown>;
+    if (editor === 'modal') {
+      saving = (subject as any).handleSelectAddress(
+        { ...californiaCustomerAddress, address1: '501 Selected Avenue' },
+        'regular-1',
+        'regular-1',
+      );
+    } else {
+      subject.onChangeCustomShippingField('101 Customer Way', 'addressLine1Input');
+      saving = (subject as any).debouncedAssignCustomShippingAddress.flush();
+    }
+    await assignmentStarted;
+    await subject.validateSelectedState({ target: { value: 'NY' } });
+    finishAssignment();
+    await saving;
+
+    expect(subject.state.ammoSelectedState).toBe('NY');
+    expect(subject.state.isUpdatingShippingData).toBe(false);
+    expect(props.confirmAmmoRoutingSession).not.toHaveBeenCalled();
+    expect(getShippingFooterProps(subject)).toMatchObject({
+      shouldDisableSubmit: true,
+      shouldShowShippingOptions: false,
+    });
+  });
+});
 
 describe('DealerShipping ammo reconciliation', () => {
   it('uses one NFA selection for the firearm and state-restricted items in a mixed cart', async () => {

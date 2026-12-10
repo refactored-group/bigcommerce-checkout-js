@@ -44,6 +44,7 @@ export type FflCoordinatorResult =
 
 export interface FflConsignmentCoordinator {
   suspendShipping(): Promise<void>;
+  supersedePendingShipping(): void;
   resumeShipping(): void;
   selectPickup(cartId: string, signature: string, methodId: number, eligibleMethodIds: number[], handoff?: CheckoutHandoffIntent): Promise<FflCoordinatorResult>;
   reconcile(plan: FflReconciliationPlan): Promise<FflCoordinatorResult>;
@@ -510,6 +511,11 @@ export const createFflConsignmentCoordinator = (
       shippingEnabled = false;
       generation += 1;
       await queue;
+    },
+    supersedePendingShipping: () => {
+      if (shippingEnabled) {
+        generation += 1;
+      }
     },
     resumeShipping: () => { shippingEnabled = true; },
     selectPickup,

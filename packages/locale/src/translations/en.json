@@ -495,6 +495,7 @@
         "shipping": {
             "cart_change_error": "An update to your shopping cart has been detected and your available shipping costs have been updated. Please re-select a shipping method to continue.",
             "enter_shipping_address_text": "Please enter a shipping address in order to see shipping quotes",
+            "guest_shipping_address_required": "Enter a complete shipping address for the selected state to continue.",
             "order_comment_label": "Order Comments",
             "order_comment_too_long_error": "Shorten your order comment to {count} characters or fewer.",
             "order_comment_too_long_hidden_error": "We could not save the shipping details for this order. Please contact the store before continuing.",
