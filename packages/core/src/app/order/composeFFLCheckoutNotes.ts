@@ -51,8 +51,11 @@ export default function composeFFLCheckoutNotes(
     ? `|Certificate:https://certificate.automaticffl.com/${selectedFFL.uuid}`
     : '';
 
+  const sotDownloadBase = process.env.HOST === 'app.automaticffl.com'
+    ? 'https://certificate.automaticffl.com/sot'
+    : `https://${process.env.HOST}/big_commerce/sot`;
   const sotField = sotOrderReference && /^[a-f0-9]{64}$/.test(sotOrderReference)
-    ? `|SOT:https://${process.env.HOST}/big_commerce/sot/${sotOrderReference}`
+    ? `|SOT:${sotDownloadBase}/${sotOrderReference}`
     : '';
 
   return (

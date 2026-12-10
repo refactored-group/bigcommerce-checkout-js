@@ -478,7 +478,10 @@ describe('DealerShipping ammo reconciliation', () => {
     });
     await (subject as any).handleMultiShippingSubmit({ orderComment: 'Hello' });
     const saved = props.updateCheckout.mock.calls[0][0].customerMessage;
-    const sotField = `|SOT:https://${process.env.HOST}/big_commerce/sot/${reference}`;
+    const sotBase = process.env.HOST === 'app.automaticffl.com'
+      ? 'https://certificate.automaticffl.com/sot'
+      : `https://${process.env.HOST}/big_commerce/sot`;
+    const sotField = `|SOT:${sotBase}/${reference}`;
     expect(saved).toBe(`Hello${composeFFLCheckoutNotes('', confirmedDealer)}${sotField}`);
     const allowed = CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH - (saved.length - 'Hello'.length);
     props.updateCheckout.mockClear();
