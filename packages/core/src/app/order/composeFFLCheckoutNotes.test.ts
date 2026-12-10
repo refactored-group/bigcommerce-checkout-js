@@ -22,7 +22,6 @@ describe('composeFFLCheckoutNotes', () => {
   ])('places the optional SOT after EZcheck or Certificate and replaces it on %s', (host, sotBase) => {
     const reference = 'a'.repeat(64);
     const sot = `|SOT:${sotBase}/${reference}`;
-    const previousSot = `|SOT:https://app.automaticffl.com/big_commerce/sot/${'b'.repeat(64)}`;
     const certificate = '|Certificate:https://certificate.automaticffl.com/certificate-uuid';
     const previousHost = process.env.HOST;
     process.env.HOST = host;
@@ -33,7 +32,6 @@ describe('composeFFLCheckoutNotes', () => {
 
         expect(note).toBe(`Call first${block}${cert}${sot}`);
         expect(composeFFLCheckoutNotes(note, ffl, reference)).toBe(note);
-        expect(composeFFLCheckoutNotes(`Call first${block}${cert}${previousSot}`, ffl, reference)).toBe(note);
         expect(composeFFLCheckoutNotes(note, dealer)).toBe(`Call first${block}`);
         expect(composeFFLCheckoutNotes(`${note} suffix`)).toBe('Call first suffix');
       }

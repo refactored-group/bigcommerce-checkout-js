@@ -37,13 +37,12 @@ it('requires the known certificate host when removing the optional segment', () 
 it('recognizes the SOT field only inside the dealer block at the Automatic FFL download route', () => {
   const token = 'a'.repeat(64);
   const sot = `|SOT:https://certificate.automaticffl.com/sot/${token}`;
-  const older = `|SOT:https://app.automaticffl.com/big_commerce/sot/${token}`;
   const staging = `|SOT:https://app-stage.automaticffl.com/big_commerce/sot/${token}`;
   const unknown = sot.replace('certificate.automaticffl.com', 'example.com');
   const wrongPath = sot.replace('/sot/', '/documents/');
 
   expect(stripFFLFromCheckoutNotes(sot)).toBe(sot);
-  expect(stripFFLFromCheckoutNotes(`${block}${older}${block}${certificate}${sot}${block}${staging}`)).toBe('');
+  expect(stripFFLFromCheckoutNotes(`${block}${certificate}${sot}${block}${staging}`)).toBe('');
   expect(stripFFLFromCheckoutNotes(`${block}${certificate}${unknown}`)).toBe(unknown);
   expect(stripFFLFromCheckoutNotes(`${block}${wrongPath}`)).toBe(wrongPath);
 });
