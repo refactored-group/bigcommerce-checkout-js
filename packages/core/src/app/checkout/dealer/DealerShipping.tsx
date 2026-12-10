@@ -2088,33 +2088,14 @@ export class DealerShipping extends React.PureComponent<
                           </div>
                           {index + 1 === groupedItemsWithoutFFLEntries.length &&
                             !(!customer.isGuest && this.hasOnlyAmmunition()) && (
-                              isGuestCustomerAddressPending ? (
-                                <div>
-                                  <p role="status">
-                                    <TranslatedString id="shipping.guest_shipping_address_required" />
-                                  </p>
-                                  <button
-                                    className="button button--secondary"
-                                    data-test="guest-shipping-address-action"
-                                    disabled={this.state.isUpdatingShippingData}
-                                    onClick={() =>
-                                      this.handleUseNewAddress(undefined, items[0].id, items[0].key)
-                                    }
-                                    type="button"
-                                  >
-                                    <TranslatedString id="address.enter_address_action" />
-                                  </button>
-                                </div>
-                              ) : (
-                                <AddressSelect
-                                  addresses={customer.addresses}
-                                  onSelectAddress={this.handleSelectAddress}
-                                  onUseNewAddress={this.handleUseNewAddress}
-                                  selectedAddress={this.getExplicitlySelectedCustomerAddress(
-                                    items[0].consignment?.shippingAddress,
-                                  )}
-                                />
-                              )
+                              <AddressSelect
+                                addresses={customer.addresses}
+                                onSelectAddress={this.handleSelectAddress}
+                                onUseNewAddress={this.handleUseNewAddress}
+                                selectedAddress={this.getExplicitlySelectedCustomerAddress(
+                                  items[0].consignment?.shippingAddress,
+                                )}
+                              />
                             )}
                         </div>
                       ))

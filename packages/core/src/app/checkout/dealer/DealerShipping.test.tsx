@@ -2,6 +2,7 @@ import { Address } from '@bigcommerce/checkout-sdk';
 import { groupBy, identity, isEqual, pickBy } from 'lodash';
 
 import { AddressFormModal } from '../../address';
+import AddressSelect from '../../address/AddressSelect';
 import composeFFLCheckoutNotes, {
   CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH,
 } from '../../order/composeFFLCheckoutNotes';
@@ -456,13 +457,11 @@ const getShippingFooterProps = (subject: DealerShipping) =>
     (child: any) => child?.props?.shouldShowShippingOptions !== undefined,
   ).props;
 
-const getGuestShippingAddressButton = (subject: DealerShipping) =>
-  findElementsByType(renderDealerShipping(subject), 'button').find(
-    ({ props }) => props['data-test'] === 'guest-shipping-address-action',
-  );
+const getGuestShippingAddressSelect = (subject: DealerShipping) =>
+  findElementsByType(renderDealerShipping(subject), AddressSelect)[0];
 
 describe('DealerShipping guest shipping state changes', () => {
-  it('offers a direct address action and withholds the previous address and shipping rates', async () => {
+  it('clears the native address selector and withholds the previous shipping rates', async () => {
     const { props, subject } = makeGuestMixedAddressSubject();
     expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(false);
 
@@ -472,14 +471,15 @@ describe('DealerShipping guest shipping state changes', () => {
       shouldDisableSubmit: true,
       shouldShowShippingOptions: false,
     });
-    expect((subject as any).getExplicitlySelectedCustomerAddress(customerAddress)).toBeUndefined();
+    const addressSelect = getGuestShippingAddressSelect(subject);
+    expect(addressSelect.props.selectedAddress).toBeUndefined();
     expect(props.assignItem).not.toHaveBeenCalled();
 
-    getGuestShippingAddressButton(subject).props.onClick();
+    addressSelect.props.onUseNewAddress();
     expect(findElementsByType(renderDealerShipping(subject), AddressFormModal)[0].props.isOpen)
       .toBe(true);
     (subject as any).handleCloseAddAddressForm();
-    expect(getGuestShippingAddressButton(subject)).toBeDefined();
+    expect(getGuestShippingAddressSelect(subject).props.selectedAddress).toBeUndefined();
     expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(true);
   });
 
@@ -488,7 +488,7 @@ describe('DealerShipping guest shipping state changes', () => {
     const updatedAddress = { ...customerAddress, address1: '101 Customer Way' };
 
     await subject.validateSelectedState({ target: { value: 'CA' } });
-    getGuestShippingAddressButton(subject).props.onClick();
+    getGuestShippingAddressSelect(subject).props.onUseNewAddress();
     await (subject as any).handleSaveAddress({
       ...updatedAddress,
       customFields: {},
@@ -543,7 +543,7 @@ describe('DealerShipping guest shipping state changes', () => {
     const { props, subject } = makeGuestMixedAddressSubject();
 
     await subject.validateSelectedState({ target: { value: 'CA' } });
-    getGuestShippingAddressButton(subject).props.onClick();
+    getGuestShippingAddressSelect(subject).props.onUseNewAddress();
     props.assignItem.mockRejectedValueOnce(makeRequestError(400));
     await (subject as any).handleSaveAddress({
       ...californiaCustomerAddress,
@@ -552,7 +552,7 @@ describe('DealerShipping guest shipping state changes', () => {
     });
 
     expect(props.onUnhandledError).toHaveBeenCalled();
-    expect(getGuestShippingAddressButton(subject)).toBeDefined();
+    expect(getGuestShippingAddressSelect(subject).props.selectedAddress).toBeUndefined();
     expect(getShippingFooterProps(subject).shouldShowShippingOptions).toBe(false);
     expect(getShippingFooterProps(subject).shouldDisableSubmit).toBe(true);
   });
