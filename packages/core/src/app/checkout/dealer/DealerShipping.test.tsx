@@ -8,6 +8,7 @@ import composeFFLCheckoutNotes, {
 
 import { DealerShipping } from './DealerShipping';
 import { createFflConsignmentCoordinator } from './fflConsignmentCoordinator';
+import { FflProductRestriction } from './utils';
 
 const customerAddress = {
   address1: '100 Customer Way',
@@ -137,7 +138,7 @@ const makeProps = (isGuest = false) => {
     deleteConsignment: jest.fn().mockResolvedValue({}),
     fflConsignmentItems: [{ itemId: 'gun-1', quantity: 1 }],
     fflConsignmentCoordinator: undefined as any,
-    fflProducts: [{ conditions: [{ states: ['CA', 'NY'], type: 'ship_state' }] }],
+    fflProducts: [{ conditions: [{ states: ['CA', 'NY'], type: 'ship_state' }] }] as FflProductRestriction[],
     fflToOrderComments: false,
     getCheckoutState: jest.fn(),
     getFields: jest.fn().mockReturnValue([]),
@@ -402,6 +403,90 @@ const getShippingFooterProps = (subject: DealerShipping) => {
 };
 
 describe('DealerShipping ammo reconciliation', () => {
+  it('uses one NFA selection for the firearm and state-restricted items in a mixed cart', async () => {
+    const { props, subject } = makeSubject(false, (input) => {
+      input.fflProducts = [
+        ...input.fflProducts,
+        { ffl_type: 'nfa', conditions: undefined },
+      ];
+      input.cart.lineItems.physicalItems.push(
+        { addedByPromotion: false, id: 'nfa-1', parentId: null, quantity: 1 },
+        { addedByPromotion: false, id: 'regular-1', parentId: null, quantity: 1 },
+      );
+      input.fflConsignmentItems.push({ itemId: 'nfa-1', quantity: 1 });
+    });
+
+    subject.state = { ...subject.state, ammoSelectedState: 'CA' };
+    const reconcile = jest.spyOn(props.fflConsignmentCoordinator, 'reconcile');
+    expect((subject as any).requiresExplicitDealerSelection()).toBe(true);
+    await (subject as any).handleBypassFFLToggle({ target: { checked: true } });
+    expect(subject.state.bypassFFL).toBe(false);
+
+    await subject.selectDealer({ ...dealerAddress, fflType: 'nfa' });
+    const dealerConsignment = props.consignments.find(({ lineItemIds }) => lineItemIds.includes('nfa-1'));
+    expect(dealerConsignment?.lineItemIds.slice().sort()).toEqual(['ammo-1', 'gun-1', 'nfa-1']);
+    expect(reconcile).toHaveBeenCalledWith(expect.objectContaining({
+      handoff: expect.objectContaining({ active: true, containsNfa: true }),
+    }));
+    expect((subject as any).requiresExplicitDealerSelection()).toBe(false);
+  });
+
+  it('requires fresh dealer confirmation before continuing an NFA checkout', async () => {
+    const { props, subject } = makeReadyCommentSubject((input) => {
+      input.fflProducts = [{ ffl_type: 'nfa' }];
+    });
+    subject.state = {
+      ...subject.state,
+      selectedDealer: { ...confirmedDealer, fflType: 'nfa', nfaAcceptanceConfirmed: true },
+    };
+    const fetchDealer = global.fetch as jest.Mock;
+    fetchDealer.mockResolvedValueOnce({ ok: false });
+
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+
+    expect(props.navigateNextStep).not.toHaveBeenCalled();
+    expect(props.updateCheckout).not.toHaveBeenCalled();
+
+    fetchDealer.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) });
+    await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+
+    expect(fetchDealer).toHaveBeenLastCalledWith(expect.stringContaining('/dealers/dealer-1/select'),
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          ffl_type: 'nfa',
+          license: confirmedDealer.fflID,
+          cart_id: props.cart.id,
+          acceptance_confirmed: true,
+          validate_only: true,
+        }),
+      }));
+    expect(props.navigateNextStep).toHaveBeenCalledWith(false);
+  });
+
+  it('uses the final NFA confirmation for the saved SOT field and the comment limit', async () => {
+    const { props, subject } = makeReadyCommentSubject(input => {
+      input.fflProducts = [{ ffl_type: 'nfa' }];
+    });
+    subject.state = {
+      ...subject.state,
+      selectedDealer: { ...confirmedDealer, fflType: 'nfa' },
+    };
+    const reference = 'b'.repeat(64);
+    (global.fetch as jest.Mock).mockResolvedValue({
+      ok: true, json: async () => ({ success: true, sot_order_reference: reference }),
+    });
+    await (subject as any).handleMultiShippingSubmit({ orderComment: 'Hello' });
+    const saved = props.updateCheckout.mock.calls[0][0].customerMessage;
+    const sotField = `|SOT:https://${process.env.HOST}/big_commerce/sot/${reference}`;
+    expect(saved).toBe(`Hello${composeFFLCheckoutNotes('', confirmedDealer)}${sotField}`);
+    const allowed = CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH - (saved.length - 'Hello'.length);
+    props.updateCheckout.mockClear();
+    await (subject as any).handleMultiShippingSubmit({ orderComment: 'x'.repeat(allowed + 1) });
+    expect(props.updateCheckout).not.toHaveBeenCalled();
+    expect(subject.state.orderCommentErrorLimit).toBe(allowed);
+  });
+
   beforeEach(() => {
     global.fetch = jest.fn(() => new Promise(() => undefined)) as jest.Mock;
   });
@@ -458,6 +543,30 @@ describe('DealerShipping ammo reconciliation', () => {
       company: append ? `Example FFL - ${confirmedDealer.fflID}` : 'Example FFL',
     }));
   });
+
+  it.each(['Check hours & parking #2 — après 4 p.m.', null])(
+    'passes the loaded map message in the iframe fragment (%s)',
+    async (announcement) => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ announcement, append_ffl_to_company_name: false }),
+      });
+      const { subject } = makeSubject();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      subject.toggleMapSelector();
+
+      const previousLodashGlobal = (global as any)._;
+      try {
+        (global as any)._ = { groupBy };
+        const [iframe] = findElementsByType(subject.render(), 'iframe');
+        const url = new URL(iframe.props.src);
+        expect(new URLSearchParams(url.hash.slice(1)).get('announcement')).toBe(announcement ?? '');
+        expect(url.searchParams.has('announcement')).toBe(false);
+      } finally {
+        (global as any)._ = previousLodashGlobal;
+      }
+    },
+  );
 
   it('routes a firearm-only cart through the coordinator', async () => {
     const explicitDealer = {
@@ -524,6 +633,7 @@ describe('DealerShipping ammo reconciliation', () => {
     expect(handoffPublisher.publish).toHaveBeenCalledWith(
       expect.objectContaining({
         active: true,
+        containsNfa: false,
         dealerId: 42,
         destination: expect.objectContaining({ fflID: 'ffl-firearm-only' }),
       }),
