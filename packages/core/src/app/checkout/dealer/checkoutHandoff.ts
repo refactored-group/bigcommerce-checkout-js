@@ -14,6 +14,7 @@ export interface CheckoutHandoffState {
 
 export interface CheckoutHandoffUpdate {
   active: boolean;
+  containsNfa?: boolean;
   dealerId?: string | number;
   expectedRevision: number;
   operationId: string;
@@ -30,6 +31,7 @@ export interface CheckoutHandoffClient {
 export type CheckoutHandoffIntent =
   | {
       active: true;
+      containsNfa?: boolean;
       dealerId: string | number;
       destination: AddressRequestBody;
       itemIds: string[];
@@ -285,6 +287,7 @@ export const createCheckoutHandoffClient = (baseUrl: string): CheckoutHandoffCli
         body: JSON.stringify({
           active: update.active,
           dealer_id: update.active ? update.dealerId : undefined,
+          contains_nfa: update.active ? update.containsNfa : undefined,
           expected_revision: update.expectedRevision,
           operation_id: update.operationId,
         }),
@@ -566,6 +569,7 @@ export const createCheckoutHandoffPublisher = (
         try {
           const state: CheckoutHandoffState = await dependencies.client.update(activeContext, {
             active: intent.active,
+            containsNfa: intent.active ? intent.containsNfa : undefined,
             dealerId: intent.active ? intent.dealerId : undefined,
             expectedRevision: revision,
             operationId,

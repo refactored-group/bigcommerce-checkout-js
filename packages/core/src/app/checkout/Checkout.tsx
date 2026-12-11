@@ -69,7 +69,7 @@ import {
     getCustomerIdentityKey,
     isFflShippingConfirmed,
 } from './dealer/fflShippingCompany';
-import { ConfirmedAmmoRoutingSession } from './dealer/utils';
+import { ConfirmedAmmoRoutingSession, FflProductRestriction } from './dealer/utils';
 import PickupController, { initialPickupState, PickupState } from './pickup/PickupController';
 import loadCheckoutStoreSettings from './loadCheckoutStoreSettings';
 import loadCategoryEligibility from './pickup/loadCategoryEligibility';
@@ -181,6 +181,7 @@ export interface CheckoutState {
     hasSelectedShippingOptions: boolean;
     isSubscribed: boolean;
     fflLineItems: LineItem[];
+    fflProducts: FflProductRestriction[];
     storeHash: string;
     selectedFFL: any;
     fflToOrderComments: boolean;
@@ -730,6 +731,10 @@ export class Checkout extends Component<
         );
     }
 
+    private hasNfaItems(): boolean {
+        return this.state.fflProducts.some(product => product.ffl_type === 'nfa');
+    }
+
     private renderContent(): ReactNode {
         const { isPending, loginUrl, promotions = [], steps, isShowingWalletButtonsOnTop, extensionState } = this.props;
 
@@ -766,7 +771,7 @@ export class Checkout extends Component<
                     <PromotionBannerList promotions={promotions} />
 
                     {isShowingWalletButtonsOnTop && !this.pickupController.isPickup() &&
-                      !this.requiresManagedFflShipping() && this.state.buttonConfigs?.length > 0 && (
+                      !this.hasNfaItems() && !this.requiresManagedFflShipping() && this.state.buttonConfigs?.length > 0 && (
                         <CheckoutButtonContainer
                             checkEmbeddedSupport={this.checkEmbeddedSupport}
                             isPaymentStepActive={isPaymentStepActive}
@@ -842,7 +847,7 @@ export class Checkout extends Component<
                     isEmbedded={isEmbedded()}
                     isSubscribed={isSubscribed}
                     isWalletButtonsOnTop={isShowingWalletButtonsOnTop || this.pickupController.isPickup() ||
-                        this.requiresManagedFflShipping()}
+                        this.hasNfaItems() || this.requiresManagedFflShipping()}
                     onAccountCreated={this.navigateToNextIncompleteStep}
                     onChangeViewType={this.setCustomerViewType}
                     onContinueAsGuest={this.navigateToNextIncompleteStep}

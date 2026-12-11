@@ -1,37 +1,52 @@
-// @ts-nocheck
 import { Cart, LineItem } from '@bigcommerce/checkout-sdk';
 
-export default async function getFflLineItems(storeHash: string, cart: Cart): Promise<LineItem[]> {
-  let firearmProductIds = [];
-  let ammoProductIds = [];
+import { FflProductRestriction } from '../checkout/dealer/utils';
 
-  const data = await loadProductsWithCustomFields(storeHash, cart);
-
-  data.forEach(item => {
-    // currently, only ammo items has a conditions key
-    if ('conditions' in item) {
-      ammoProductIds.push(item.id);
-    } else {
-      firearmProductIds.push(item.id);
-    }
-  });
+export default async function getFflLineItems(
+  storeHash: string,
+  cart: Cart,
+): Promise<[FflProductRestriction[], LineItem[], LineItem[]]> {
+  const items = cart.lineItems.physicalItems;
+  const productIds = Array.from(new Set(items.map(item => item.productId)));
+  const data = await loadProductsWithCustomFields(storeHash, productIds);
+  const dealerProductIds = new Set(data.filter(item => !item.conditions).map(item => item.id));
+  const ammoProductIds = new Set(data.filter(item => item.conditions).map(item => item.id));
+  const nfaProductIds = new Set(data.filter(item => item.ffl_type === 'nfa').map(item => item.id));
 
   return [
     data,
-    cart.lineItems.physicalItems.filter((item) => firearmProductIds.includes(item.productId)),
-    cart.lineItems.physicalItems.filter((item) => ammoProductIds.includes(item.productId)),
-  ]
+    items.filter(item => dealerProductIds.has(item.productId)),
+    items.filter(item => ammoProductIds.has(item.productId) && !nfaProductIds.has(item.productId)),
+  ];
 }
 
-function loadProductsWithCustomFields(storeHash: string, cart: Cart): Promise<any> {
-  const queryString = cart.lineItems.physicalItems.map(item => `product_ids[]=${item.productId}`).join('&');
-
-  return fetch(`https://${process.env.HOST}/store-front/api/stores/${storeHash}/products/restrictions?${queryString}`, {
-    method: 'GET',
+async function loadProductsWithCustomFields(
+  storeHash: string,
+  productIds: number[],
+): Promise<Array<FflProductRestriction & { id: number }>> {
+  const response = await fetch(`https://${process.env.HOST}/store-front/api/stores/${storeHash}/products/restrictions`, {
+    method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-  }).then((res) => {
-    return res.json();
+    body: JSON.stringify({ schema_version: 2, product_ids: productIds }),
   });
+  const data = response.ok ? await response.json() : null;
+  const restrictions: unknown = data?.restrictions;
+
+  if (
+    data?.schema_version !== 2 ||
+    !Array.isArray(restrictions) ||
+    !restrictions.every(item =>
+      item && productIds.includes(item.id) &&
+      (item.ffl_type === 'nfa'
+        ? item.conditions === undefined
+        : item.ffl_type === undefined &&
+          (item.conditions === undefined || Array.isArray(item.conditions))),
+    )
+  ) {
+    throw new Error('Automatic FFL could not classify the cart.');
+  }
+
+  return restrictions;
 }
