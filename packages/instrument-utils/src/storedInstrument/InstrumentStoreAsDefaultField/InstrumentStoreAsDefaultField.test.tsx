@@ -1,6 +1,6 @@
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
 } from '@bigcommerce/checkout-sdk';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -8,12 +8,13 @@ import { Formik } from 'formik';
 import { merge, noop } from 'lodash';
 import React from 'react';
 
-import { createLocaleContext, LocaleContext } from '@bigcommerce/checkout/locale';
 import {
     CheckoutProvider,
+    LocaleContext,
     PaymentFormContext,
-    PaymentFormService,
-} from '@bigcommerce/checkout/payment-integration-api';
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
 import {
     getPaymentFormServiceMock,
     getPaymentMethod,

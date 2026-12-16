@@ -1,180 +1,135 @@
-import {
-    Address,
-    AddressRequestBody,
-    Cart,
-    CheckoutParams,
-    CheckoutSelectors,
-    Consignment,
-    ConsignmentAssignmentRequestBody,
-    Country,
-    CustomerAddress,
-    CustomerRequestOptions,
-    FormField,
-    RequestOptions,
-    ShippingInitializeOptions,
-    ShippingRequestOptions,
-} from '@bigcommerce/checkout-sdk';
-import React, { useEffect } from 'react';
+import { type Address } from '@bigcommerce/checkout-sdk';
+import React, { useEffect, useState } from 'react';
 
-import { withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-import { usePayPalFastlaneAddress } from '@bigcommerce/checkout/paypal-fastlane-integration';
+import { useCapabilities, useExtensions } from '@bigcommerce/checkout/contexts';
+import { getLanguageService } from '@bigcommerce/checkout/locale';
 
-import MultiShippingForm, { MultiShippingFormValues } from './MultiShippingForm';
-import SingleShippingForm, { SingleShippingFormValues } from './SingleShippingForm';
+import { isEqualAddress } from '../address';
+import { needsBusinessAddressChoice } from '../checkout/paymentDelivery';
+import { CustomError } from '../common/error';
+
+import { useShipping } from './hooks/useShipping';
+import isUsingMultiShipping from './isUsingMultiShipping';
+import MultiShippingForm, { type MultiShippingFormValues } from './MultiShippingForm';
+import SingleShippingForm, { type SingleShippingFormValues } from './SingleShippingForm';
 
 export interface ShippingFormProps {
-    addresses: CustomerAddress[];
-    cart: Cart;
+    orderCommentDraft?: string;
+    onOrderCommentChange?(value: string): void;
     cartHasChanged: boolean;
-    consignments: Consignment[];
-    countries: Country[];
-    countriesWithAutocomplete: string[];
-    customerMessage: string;
-    readonly orderCommentDraft?: string;
-    googleMapsApiKey?: string;
     isBillingSameAsShipping: boolean;
-    isGuest: boolean;
-    isLoading: boolean;
-    isShippingStepPending: boolean;
     isMultiShippingMode: boolean;
-    methodId?: string;
-    shippingAddress?: Address;
-    shouldShowSaveAddress?: boolean;
-    shouldShowOrderComments: boolean;
-    isFloatingLabelEnabled?: boolean;
     isInitialValueLoaded: boolean;
-    assignItem(consignment: ConsignmentAssignmentRequestBody): Promise<CheckoutSelectors>;
-    deinitialize(options: ShippingRequestOptions): Promise<CheckoutSelectors>;
-    deleteConsignments(): Promise<Address | undefined>;
-    getFields(countryCode?: string): FormField[];
-    initialize(options: ShippingInitializeOptions): Promise<CheckoutSelectors>;
     onCreateAccount(): void;
-    createCustomerAddress(address: AddressRequestBody): Promise<CheckoutSelectors>;
     onMultiShippingSubmit(values: MultiShippingFormValues): void;
     onSignIn(): void;
     onSingleShippingSubmit(values: SingleShippingFormValues): void;
     onUnhandledError(error: Error): void;
-    onOrderCommentChange?(value: string): void;
-    onUseNewAddress(address: Address, itemId: string): void;
-    signOut(options?: CustomerRequestOptions): void;
-    updateAddress(
-        address: Partial<Address>,
-        options: RequestOptions<CheckoutParams>,
-    ): Promise<CheckoutSelectors>;
+    setIsMultishippingMode(isMultiShippingMode: boolean): void;
 }
 
 const ShippingForm = ({
-    addresses,
-    assignItem,
-    cart,
     cartHasChanged,
-    createCustomerAddress,
-    consignments,
-    countries,
-    countriesWithAutocomplete,
-    onCreateAccount,
-    customerMessage,
-    orderCommentDraft,
-    deinitialize,
-    deleteConsignments,
-    getFields,
-    googleMapsApiKey,
-    initialize,
     isBillingSameAsShipping,
-    isGuest,
-    isLoading,
     isMultiShippingMode,
-    methodId,
     onMultiShippingSubmit,
-    onSignIn,
+    onOrderCommentChange,
+    orderCommentDraft,
     onSingleShippingSubmit,
     onUnhandledError,
-    onOrderCommentChange,
-    onUseNewAddress,
-    shippingAddress,
-    shouldShowOrderComments,
-    shouldShowSaveAddress,
-    signOut,
-    updateAddress,
-    isShippingStepPending,
-    isFloatingLabelEnabled,
     isInitialValueLoaded,
-}: ShippingFormProps & WithLanguageProps) => {
-    // TODO: remove PayPal Fastlane related code and useEffect when PayPal Fastlane will not be available for Store members
+    setIsMultishippingMode,
+}: ShippingFormProps) => {
     const {
-        isPayPalFastlaneEnabled,
-        paypalFastlaneAddresses,
-        shouldShowPayPalFastlaneShippingForm,
-    } = usePayPalFastlaneAddress();
+        cart,
+        consignments,
+        countries,
+        customer,
+        customerMessage,
+        getFields,
+        hasMultiShippingEnabled,
+        isNoCountriesErrorOnCheckoutEnabled,
+        methodId,
+        shippingAddress,
+    } = useShipping();
+    const [chosen, setChosen] = useState<Address>();
+    const unreviewed =
+        needsBusinessAddressChoice(customer, shippingAddress) &&
+        !isEqualAddress(shippingAddress, chosen);
 
-    const shippingAddresses = isPayPalFastlaneEnabled && isGuest
-        ? paypalFastlaneAddresses
-        : addresses;
+    const {
+        extensionState: { shippingFormRenderTimestamp },
+    } = useExtensions();
+    const {
+        userJourney: { hasAddressLabel },
+    } = useCapabilities();
 
     useEffect(() => {
-        if (isPayPalFastlaneEnabled && !shouldShowPayPalFastlaneShippingForm) {
-            initialize({ methodId });
+        if (shippingFormRenderTimestamp) {
+            const isMultiShippingMode =
+                !!cart &&
+                !!consignments &&
+                hasMultiShippingEnabled &&
+                isUsingMultiShipping(consignments, cart.lineItems);
+
+            setIsMultishippingMode(isMultiShippingMode);
         }
-    }, [isPayPalFastlaneEnabled, shouldShowPayPalFastlaneShippingForm, methodId, initialize]);
+    }, [shippingFormRenderTimestamp]);
+
+    useEffect(() => {
+        if (isInitialValueLoaded && countries.length === 0 && isNoCountriesErrorOnCheckoutEnabled) {
+            onUnhandledError(
+                new CustomError({
+                    name: 'no_countries_available',
+                    message: getLanguageService().translate(
+                        'shipping.no_countries_available_message',
+                    ),
+                    title: getLanguageService().translate(
+                        'shipping.no_countries_available_heading',
+                    ),
+                }),
+            );
+        }
+    }, [isInitialValueLoaded, countries.length]);
+
+    const getMultiShippingForm = () => {
+        return (
+            <MultiShippingForm
+                cartHasChanged={cartHasChanged}
+                customerMessage={customerMessage}
+                defaultCountryCode={shippingAddress?.countryCode}
+                onOrderCommentChange={onOrderCommentChange}
+                onSubmit={onMultiShippingSubmit}
+                onUnhandledError={onUnhandledError}
+                orderCommentDraft={orderCommentDraft}
+            />
+        );
+    };
+
+    if (isInitialValueLoaded && countries.length === 0 && isNoCountriesErrorOnCheckoutEnabled) {
+        return null;
+    }
 
     return isMultiShippingMode ? (
-        <MultiShippingForm
-            addresses={shippingAddresses}
-            assignItem={assignItem}
-            cart={cart}
-            cartHasChanged={cartHasChanged}
-            consignments={consignments}
-            countries={countries}
-            countriesWithAutocomplete={countriesWithAutocomplete}
-            createCustomerAddress={createCustomerAddress}
-            customerMessage={customerMessage}
-            orderCommentDraft={orderCommentDraft}
-            defaultCountryCode={shippingAddress?.countryCode}
-            getFields={getFields}
-            googleMapsApiKey={googleMapsApiKey}
-            isFloatingLabelEnabled={isFloatingLabelEnabled}
-            isGuest={isGuest}
-            isInitialValueLoaded={isInitialValueLoaded}
-            isLoading={isLoading}
-            onCreateAccount={onCreateAccount}
-            onSignIn={onSignIn}
-            onSubmit={onMultiShippingSubmit}
-            onOrderCommentChange={onOrderCommentChange}
-            onUnhandledError={onUnhandledError}
-            onUseNewAddress={onUseNewAddress}
-            shouldShowOrderComments={shouldShowOrderComments}
-        />
+        getMultiShippingForm()
     ) : (
         <SingleShippingForm
-            addresses={shippingAddresses}
             cartHasChanged={cartHasChanged}
-            consignments={consignments}
-            countries={countries}
-            countriesWithAutocomplete={countriesWithAutocomplete}
             customerMessage={customerMessage}
-            orderCommentDraft={orderCommentDraft}
-            deinitialize={deinitialize}
-            deleteConsignments={deleteConsignments}
             getFields={getFields}
-            googleMapsApiKey={googleMapsApiKey}
-            initialize={initialize}
+            hasAddressLabel={hasAddressLabel}
             isBillingSameAsShipping={isBillingSameAsShipping}
-            isFloatingLabelEnabled={isFloatingLabelEnabled}
             isInitialValueLoaded={isInitialValueLoaded}
-            isLoading={isLoading}
-            isMultiShippingMode={isMultiShippingMode}
-            isShippingStepPending={isShippingStepPending}
             methodId={methodId}
-            onSubmit={onSingleShippingSubmit}
             onOrderCommentChange={onOrderCommentChange}
+            onSavedAddressSelect={setChosen}
+            onSubmit={onSingleShippingSubmit}
             onUnhandledError={onUnhandledError}
-            shippingAddress={shippingAddress}
-            shouldShowOrderComments={shouldShowOrderComments}
-            shouldShowSaveAddress={shouldShowSaveAddress}
-            signOut={signOut}
-            updateAddress={updateAddress}
+            orderCommentDraft={orderCommentDraft}
+            shippingAddress={unreviewed ? undefined : shippingAddress}
+            shippingFormRenderTimestamp={shippingFormRenderTimestamp}
         />
     );
 };
 
-export default withLanguage(ShippingForm);
+export default ShippingForm;

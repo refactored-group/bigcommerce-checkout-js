@@ -1,17 +1,17 @@
 import {
-    CardInstrument,
-    CheckoutSelectors,
-    CheckoutService,
-    PaymentMethod,
+    type CardInstrument,
+    type CheckoutSelectors,
+    type CheckoutService,
+    type PaymentMethod,
 } from '@bigcommerce/checkout-sdk';
 import classNames from 'classnames';
-import React, { FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { type FunctionComponent, useCallback, useEffect, useMemo, useState } from 'react';
 
+import { usePaymentFormContext } from '@bigcommerce/checkout/contexts';
 import {
     CardInstrumentFieldset,
     StoreInstrumentFieldset,
 } from '@bigcommerce/checkout/instrument-utils';
-import { usePaymentFormContext } from '@bigcommerce/checkout/payment-integration-api';
 import { LoadingOverlay } from '@bigcommerce/checkout/ui';
 
 export interface SquareV2FormProps {

@@ -1,10 +1,23 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
 import { createContext } from 'react';
-import { ObjectSchema } from 'yup';
+import { type ObjectSchema } from 'yup';
 
-import { PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+import { type PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+
+export type EnsureBillingAddressSaved = () => Promise<boolean>;
 
 export interface PaymentContextProps {
+    // Lets the enhancedThemeV1 payment billing form set a callback the payment submit
+    // awaits, so the order can't finalize against a stale billing address. Pass
+    // null to clear it. Optional: only the enhancedThemeV1 billing form uses it.
+    setEnsureBillingAddressSaved?(
+        ensureBillingAddressSaved: EnsureBillingAddressSaved | null,
+    ): void;
+    // Validate without dispatching. An unmounted required billing form rejects the attempt.
+    // Final submission repeats these checks because a wallet can be cancelled or left open.
+    ensureBillingAddressSaved?(methodId?: string): Promise<boolean | undefined>;
+    // Reloads the payment methods after the billing form saves the address.
+    reloadPaymentMethods?(): Promise<void>;
     disableSubmit(method: PaymentMethod, disabled?: boolean): void;
     // NOTE: This prop allows certain payment methods to override the default
     // form submission behaviour. It is not recommended to use it because

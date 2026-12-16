@@ -1,26 +1,39 @@
-import { FormField } from '@bigcommerce/checkout-sdk';
-import { FormikProps, withFormik } from 'formik';
+/* istanbul ignore file */
+
+// TODO: CHECKOUT-9010 Cover 'Customer registration failure due to using an existing email' in functional tests repo
+import { type FormField } from '@bigcommerce/checkout-sdk';
+import { type FormikProps, withFormik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent, useMemo } from 'react';
+import React, { type FunctionComponent, useMemo } from 'react';
 
 import { preventDefault } from '@bigcommerce/checkout/dom-utils';
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
+import {
+    Alert,
+    AlertType,
+    Button,
+    ButtonVariant,
+    DynamicFormField,
+    Fieldset,
+    Form,
+} from '@bigcommerce/checkout/ui';
 
 import { isRequestError } from '../common/error';
-import { Alert, AlertType } from '../ui/alert';
-import { Button, ButtonVariant } from '../ui/button';
-import { DynamicFormField, Fieldset, Form } from '../ui/form';
 
 import getCreateCustomerValidationSchema, {
-    CreateAccountFormValues,
+    type CreateAccountFormValues,
 } from './getCreateCustomerValidationSchema';
 import getPasswordRequirements from './getPasswordRequirements';
+
 import './CreateAccountForm.scss';
 
 export interface CreateAccountFormProps {
     formFields: FormField[];
     createAccountError?: Error;
-    fixNewsletterCheckboxExperimentEnabled: boolean;
     isCreatingAccount?: boolean;
     isExecutingPaymentMethodCheckout?: boolean;
     requiresMarketingConsent: boolean;
@@ -30,7 +43,10 @@ export interface CreateAccountFormProps {
     onSubmit(values: CreateAccountFormValues): void;
 }
 
-function getAcceptsMarketingEmailsDefault(defaultShouldSubscribe: boolean, requiresMarketingConsent: boolean): string[] {
+function getAcceptsMarketingEmailsDefault(
+    defaultShouldSubscribe: boolean,
+    requiresMarketingConsent: boolean,
+): string[] {
     if (defaultShouldSubscribe) {
         return ['1'];
     }
@@ -38,25 +54,28 @@ function getAcceptsMarketingEmailsDefault(defaultShouldSubscribe: boolean, requi
     return requiresMarketingConsent ? [] : ['0'];
 }
 
-function transformFormFieldsData(formFields: FormField[], defaultShouldSubscribe: boolean): FormField[] {
-    return formFields.map(field => {
+function transformFormFieldsData(
+    formFields: FormField[],
+    defaultShouldSubscribe: boolean,
+): FormField[] {
+    return formFields.map((field) => {
         if (field.name === 'acceptsMarketingEmails') {
             const { options } = field;
             const items = options?.items || [];
-            
-            const updatedItems = items.map(item => {
+
+            const updatedItems = items.map((item) => {
                 return {
                     value: defaultShouldSubscribe ? '1' : item.value,
                     label: item.label,
-                }
+                };
             });
 
             return {
                 ...field,
                 options: {
                     items: updatedItems,
-                }
-            }
+                },
+            };
         }
 
         return field;
@@ -65,7 +84,15 @@ function transformFormFieldsData(formFields: FormField[], defaultShouldSubscribe
 
 const CreateAccountForm: FunctionComponent<
     CreateAccountFormProps & WithLanguageProps & FormikProps<CreateAccountFormValues>
-> = ({ fixNewsletterCheckboxExperimentEnabled, formFields, createAccountError, isCreatingAccount, isExecutingPaymentMethodCheckout, onCancel, isFloatingLabelEnabled, defaultShouldSubscribe }) => {
+> = ({
+    formFields,
+    createAccountError,
+    isCreatingAccount,
+    isExecutingPaymentMethodCheckout,
+    onCancel,
+    isFloatingLabelEnabled,
+    defaultShouldSubscribe,
+}) => {
     const createAccountErrorMessage = useMemo(() => {
         if (!createAccountError) {
             return;
@@ -89,8 +116,7 @@ const CreateAccountForm: FunctionComponent<
         return createAccountError.message;
     }, [createAccountError]);
 
-    const fields = fixNewsletterCheckboxExperimentEnabled ?
-        transformFormFieldsData(formFields, defaultShouldSubscribe): formFields;
+    const fields = transformFormFieldsData(formFields, defaultShouldSubscribe);
 
     return (
         <Form
@@ -118,6 +144,7 @@ const CreateAccountForm: FunctionComponent<
 
             <div className="form-actions">
                 <Button
+                    className="body-bold"
                     disabled={isCreatingAccount || isExecutingPaymentMethodCheckout}
                     id="checkout-customer-create"
                     isLoading={isCreatingAccount || isExecutingPaymentMethodCheckout}
@@ -129,7 +156,7 @@ const CreateAccountForm: FunctionComponent<
                 </Button>
 
                 <a
-                    className="button optimizedCheckout-buttonSecondary"
+                    className="button optimizedCheckout-buttonSecondary body-bold"
                     data-test="customer-cancel-button"
                     href="#"
                     id="checkout-customer-cancel"
@@ -153,7 +180,10 @@ export default withLanguage(
             email: '',
             password: '',
             customFields: {},
-            acceptsMarketingEmails: getAcceptsMarketingEmailsDefault(defaultShouldSubscribe, requiresMarketingConsent),
+            acceptsMarketingEmails: getAcceptsMarketingEmailsDefault(
+                defaultShouldSubscribe,
+                requiresMarketingConsent,
+            ),
         }),
         validationSchema: ({
             language,

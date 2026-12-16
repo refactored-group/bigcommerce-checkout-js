@@ -1,25 +1,26 @@
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
     createLanguageService,
-    PaymentInitializeOptions,
-    PaymentMethod,
+    type PaymentInitializeOptions,
+    type PaymentMethod,
 } from '@bigcommerce/checkout-sdk';
+import { createStripeUPEPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/stripe';
 import { render } from '@testing-library/react';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
+    LocaleContext,
+    type LocaleContextType,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
+import {
     PaymentMethodId,
-    PaymentMethodProps,
+    type PaymentMethodProps,
 } from '@bigcommerce/checkout/payment-integration-api';
 import {
     getCheckout,
@@ -29,6 +30,7 @@ import {
     getPaymentMethod,
     getStoreConfig,
 } from '@bigcommerce/checkout/test-mocks';
+import { AccordionContext, type AccordionContextProps } from '@bigcommerce/checkout/ui';
 
 import StripeUPEPaymentMethod from './StripeUPEPaymentMethod';
 
@@ -44,6 +46,8 @@ describe('when using StripeUPE payment', () => {
         Promise<CheckoutSelectors>,
         [options: PaymentInitializeOptions]
     >;
+    let onToggleMock: jest.Mock;
+    let accordionContextValues: AccordionContextProps;
 
     beforeEach(() => {
         checkoutService = createCheckoutService();
@@ -53,6 +57,11 @@ describe('when using StripeUPE payment', () => {
         initializePayment = jest
             .spyOn(checkoutService, 'initializePayment')
             .mockResolvedValue(checkoutState);
+        onToggleMock = jest.fn();
+        accordionContextValues = {
+            onToggle: onToggleMock,
+            selectedItemId: 'stripeupe-stripe_ocs',
+        };
 
         jest.spyOn(checkoutState.data, 'getConfig').mockReturnValue(getStoreConfig());
 
@@ -84,9 +93,11 @@ describe('when using StripeUPE payment', () => {
         PaymentMethodTest = (props) => (
             <CheckoutProvider checkoutService={checkoutService}>
                 <LocaleContext.Provider value={localeContext}>
-                    <Formik initialValues={{}} onSubmit={noop}>
-                        <StripeUPEPaymentMethod {...props} />
-                    </Formik>
+                    <AccordionContext.Provider value={accordionContextValues}>
+                        <Formik initialValues={{}} onSubmit={noop}>
+                            <StripeUPEPaymentMethod {...props} />
+                        </Formik>
+                    </AccordionContext.Provider>
                 </LocaleContext.Provider>
             </CheckoutProvider>
         );
@@ -104,18 +115,19 @@ describe('when using StripeUPE payment', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: 'stripeupe',
             methodId: 'pay_now',
+            integrations: [createStripeUPEPaymentStrategy],
             stripeupe: {
                 containerId: 'stripe-pay_now-component-field',
                 onError: expect.any(Function),
                 render: expect.any(Function),
                 style: {
-                    fieldBackground: '',
+                    fieldBackground: 'rgba(0, 0, 0, 0)',
                     fieldBorder: '',
-                    fieldErrorText: '',
+                    fieldErrorText: 'canvastext',
                     fieldInnerShadow: '',
-                    fieldPlaceholderText: '',
-                    fieldText: '',
-                    labelText: '',
+                    fieldPlaceholderText: 'canvastext',
+                    fieldText: 'canvastext',
+                    labelText: 'canvastext',
                 },
             },
         });
@@ -135,18 +147,19 @@ describe('when using StripeUPE payment', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: 'stripeupe',
             methodId: 'pay_now',
+            integrations: [createStripeUPEPaymentStrategy],
             stripeupe: {
                 containerId: 'stripe-pay_now-component-field',
                 onError: expect.any(Function),
                 render: expect.any(Function),
                 style: {
-                    fieldBackground: '',
+                    fieldBackground: 'rgba(0, 0, 0, 0)',
                     fieldBorder: '',
-                    fieldErrorText: '',
+                    fieldErrorText: 'canvastext',
                     fieldInnerShadow: '',
-                    fieldPlaceholderText: '',
-                    fieldText: '',
-                    labelText: '',
+                    fieldPlaceholderText: 'canvastext',
+                    fieldText: 'canvastext',
+                    labelText: 'canvastext',
                 },
             },
         });
@@ -166,17 +179,17 @@ describe('when using StripeUPE payment', () => {
             expect.objectContaining({
                 methodId: method.id,
                 gatewayId: method.gateway,
-                // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+                integrations: [createStripeUPEPaymentStrategy],
                 [`${method.gateway}`]: {
                     containerId: `stripe-${method.id}-component-field`,
                     style: {
-                        fieldBackground: '',
+                        fieldBackground: 'rgba(0, 0, 0, 0)',
                         fieldBorder: 'blue',
-                        fieldErrorText: 'red',
+                        fieldErrorText: 'rgb(255, 0, 0)',
                         fieldInnerShadow: 'boxShadow',
-                        fieldPlaceholderText: 'red',
-                        fieldText: 'red',
-                        labelText: 'red',
+                        fieldPlaceholderText: 'rgb(255, 0, 0)',
+                        fieldText: 'rgb(255, 0, 0)',
+                        labelText: 'rgb(255, 0, 0)',
                     },
                     onError: expect.any(Function),
                     render: expect.any(Function),

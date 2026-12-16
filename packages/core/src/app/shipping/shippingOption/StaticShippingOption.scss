@@ -1,4 +1,4 @@
-@import '../../ui/Base';
+@import '../../../scss/Base';
 
 // Static Shipping Option
 // ---------------------------------------------------
@@ -28,6 +28,16 @@
 .shippingOption-price {
     font-weight: fontWeight("bold");
     padding-left: spacing("half");
+
+    &.body-medium {
+        font-weight: fontWeight("medium");
+    }
+}
+
+.shippingOption-price-before-discount {
+    font-weight: fontWeight("normal");
+    text-decoration: line-through;
+    margin-right: spacing("quarter");
 }
 
 .shippingOption-transitTime {
@@ -42,7 +52,7 @@
     .shippingOption {
         align-items: center;
         display: flex;
-        min-height: remCalc(35px);
+        min-height: remCalc(46px);
     }
 
     .shippingOption-figure,

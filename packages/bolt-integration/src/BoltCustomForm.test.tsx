@@ -2,11 +2,12 @@ import { createCheckoutService } from '@bigcommerce/checkout-sdk';
 import { render } from '@testing-library/react';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
-import { LocaleProvider } from '@bigcommerce/checkout/locale';
+import { LocaleProvider } from '@bigcommerce/checkout/contexts';
+import { getLanguageService } from '@bigcommerce/checkout/locale';
 
-import BoltCustomForm, { BoltCustomFormProps } from './BoltCustomForm';
+import BoltCustomForm, { type BoltCustomFormProps } from './BoltCustomForm';
 
 describe('BoltCustomForm', () => {
     let defaultProps: BoltCustomFormProps;
@@ -21,7 +22,10 @@ describe('BoltCustomForm', () => {
         const checkoutService = createCheckoutService();
 
         BoltCustomFormTest = (props) => (
-            <LocaleProvider checkoutService={checkoutService}>
+            <LocaleProvider
+                checkoutService={checkoutService}
+                languageService={getLanguageService()}
+            >
                 <BoltCustomForm {...props} />
             </LocaleProvider>
         );
@@ -74,7 +78,9 @@ describe('BoltCustomForm', () => {
             />,
         );
 
-        const checkbox = container.getElementsByClassName('optimizedCheckout-form-checkbox')[0];
+        const checkbox = container.getElementsByClassName(
+            'optimizedCheckout-form-checkbox',
+        )[0] as HTMLInputElement;
 
         expect(checkbox.checked).toBe(true);
     });

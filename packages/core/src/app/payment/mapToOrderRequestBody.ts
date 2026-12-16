@@ -1,7 +1,7 @@
-import { OrderPaymentRequestBody, OrderRequestBody } from '@bigcommerce/checkout-sdk';
+import { type OrderPaymentRequestBody, type OrderRequestBody } from '@bigcommerce/checkout-sdk';
 import { isEmpty, isNil, omitBy } from 'lodash';
 
-import { PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+import { type PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
 
 import { unformatCreditCardExpiryDate, unformatCreditCardNumber } from './creditCard';
 import {
@@ -18,8 +18,10 @@ export default function mapToOrderRequestBody(
         return {};
     }
 
-    const { paymentProviderRadio, ...rest } = values;
-    const { methodId, gatewayId } = parseUniquePaymentMethodId(paymentProviderRadio);
+    const { paymentProviderRadio, methodIdOverride, ...rest } = values;
+    const { methodId: baseMethodId, gatewayId } = parseUniquePaymentMethodId(paymentProviderRadio);
+    const methodId =
+        typeof methodIdOverride === 'string' ? methodIdOverride || baseMethodId : baseMethodId;
     const payload: OrderRequestBody = {
         payment: { gatewayId, methodId },
     };

@@ -1,12 +1,14 @@
-import { CheckoutSelectors } from '@bigcommerce/checkout-sdk';
+import { type CheckoutPayment, type CheckoutSelectors } from '@bigcommerce/checkout-sdk';
 import { compact } from 'lodash';
 import { createSelector } from 'reselect';
 
+import { isEnhancedThemeV1Enabled } from '@bigcommerce/checkout/contexts';
 import { shouldUseStripeLinkByMinimumAmount } from '@bigcommerce/checkout/instrument-utils';
+import { isExperimentEnabled } from '@bigcommerce/checkout/utility';
 
 import { isValidAddress } from '../address';
-import { EMPTY_ARRAY, isExperimentEnabled } from '../common/utility';
-import { SUPPORTED_METHODS } from '../customer';
+import { EMPTY_ARRAY } from '../common/utility';
+import { SUPPORTED_METHODS } from '../customer/getSupportedMethods';
 import { PaymentMethodId } from '../payment/paymentMethod';
 import {
     hasSelectedShippingOptions,
@@ -27,8 +29,14 @@ const getStripeLinkAndCheckoutPageIsReloaded = (
     shouldUseStripeLinkByMinimumAmount: boolean,
     providerWithCustomCheckout?: string | null,
 ) => {
-    return !isUsingWallet && providerWithCustomCheckout === PaymentMethodId.StripeUPE && hasEmail && isGuest && shouldUseStripeLinkByMinimumAmount;
-}
+    return (
+        !isUsingWallet &&
+        providerWithCustomCheckout === PaymentMethodId.StripeUPE &&
+        hasEmail &&
+        isGuest &&
+        shouldUseStripeLinkByMinimumAmount
+    );
+};
 
 const getCustomerStepStatus = createSelector(
     ({ data }: CheckoutSelectors) => data.getCheckout(),
@@ -44,8 +52,8 @@ const getCustomerStepStatus = createSelector(
         );
         const isUsingWallet =
             checkout && checkout.payments
-                ? checkout.payments.some(
-                      (payment) => SUPPORTED_METHODS.indexOf(payment.providerId) >= 0,
+                ? checkout.payments.some((payment: CheckoutPayment) =>
+                      SUPPORTED_METHODS.includes(payment.providerId),
                   )
                 : false;
         const isGuest = !!(customer && customer.isGuest);
@@ -89,14 +97,19 @@ const getBillingStepStatus = createSelector(
             ? data.getBillingAddressFields(billingAddress.countryCode)
             : EMPTY_ARRAY;
     },
-    (checkout, billingAddress, billingAddressFields) => {
+    ({ data }: CheckoutSelectors) => data.getConfig(),
+    (checkout, billingAddress, billingAddressFields, config) => {
+        if (isEnhancedThemeV1Enabled(config)) {
+            return undefined;
+        }
+
         const hasAddress = billingAddress
             ? isValidAddress(billingAddress, billingAddressFields)
             : false;
         const isUsingWallet =
             checkout && checkout.payments
-                ? checkout.payments.some(
-                      (payment) => SUPPORTED_METHODS.indexOf(payment.providerId) >= 0,
+                ? checkout.payments.some((payment) =>
+                      SUPPORTED_METHODS.includes(payment.providerId),
                   )
                 : false;
         const isComplete = hasAddress || isUsingWallet;
@@ -124,19 +137,35 @@ const getBillingStepStatus = createSelector(
             };
         }
 
+        const isUsingGooglePay =
+            checkout && checkout.payments
+                ? checkout.payments.some((payment) =>
+                      (payment?.providerId || '').startsWith('googlepay'),
+                  )
+                : false;
+
+        if (isUsingGooglePay) {
+            return {
+                type: CheckoutStepType.Billing,
+                isActive: false,
+                isComplete: hasAddress,
+                isEditable: hasAddress,
+                isRequired: true,
+            };
+        }
+
         const isUsingPaypal =
             checkout && checkout.payments
-                ? checkout.payments.some(
-                    (payment) =>
-                        [
-                            'braintreepaypal',
-                            'braintreepaypalcredit',
-                            'braintreevenmo',
-                            'paypalcommerce',
-                            'paypalcommercecredit',
-                            'paypalcommercevenmo'
-                        ]
-                            .includes(payment.providerId))
+                ? checkout.payments.some((payment) =>
+                      [
+                          'braintreepaypal',
+                          'braintreepaypalcredit',
+                          'braintreevenmo',
+                          'paypalcommerce',
+                          'paypalcommercecredit',
+                          'paypalcommercevenmo',
+                      ].includes(payment.providerId),
+                  )
                 : false;
 
         if (isUsingPaypal) {
@@ -173,12 +202,13 @@ const getShippingStepStatus = createSelector(
     ({ data }: CheckoutSelectors) => data.getConfig(),
     (shippingAddress, consignments, cart, shippingAddressFields, config) => {
         const hasAddress = shippingAddress
-            ? isValidAddress(shippingAddress, shippingAddressFields)
+            ? isValidAddress(shippingAddress, shippingAddressFields, true)
             : false;
         const hasOptions = consignments ? hasSelectedShippingOptions(consignments) : false;
         const hasUnassignedItems =
             cart && consignments ? hasUnassignedLineItems(consignments, cart.lineItems) : true;
-        const hasPickup = consignments?.length === 1 &&
+        const hasPickup =
+            consignments?.length === 1 &&
             Boolean(consignments[0].selectedPickupOption?.pickupMethodId);
         // Checkout's shared pickup controller separately requires current
         // eligibility and explicit confirmation. A store needs no recipient name.
@@ -253,5 +283,9 @@ const getCheckoutStepStatuses = createSelector(
         });
     },
 );
+
+export function isShippingStepComplete(checkoutState: CheckoutSelectors): boolean {
+    return getShippingStepStatus(checkoutState).isComplete;
+}
 
 export default getCheckoutStepStatuses;

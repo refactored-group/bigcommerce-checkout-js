@@ -1,6 +1,6 @@
-import { FormFieldOptions } from '@bigcommerce/checkout-sdk';
-import { FieldProps } from 'formik';
-import React, { FunctionComponent, memo, useCallback } from 'react';
+import { type FormFieldOptions } from '@bigcommerce/checkout-sdk';
+import { type FieldProps } from 'formik';
+import React, { type FunctionComponent, memo, useCallback } from 'react';
 
 import { DynamicFormFieldType, DynamicInput, FormField } from '@bigcommerce/checkout/ui';
 
@@ -21,7 +21,7 @@ const BlueSnapDirectSelectField: FunctionComponent<BlueSnapDirectSelectFieldProp
             <DynamicInput
                 {...field}
                 aria-labelledby={`${field.name}-label ${field.name}-field-error-message`}
-                fieldType={DynamicFormFieldType.DROPDOWM}
+                fieldType={DynamicFormFieldType.DROPDOWN}
                 id={field.name}
                 isFloatingLabelEnabled={useFloatingLabel}
                 options={items}

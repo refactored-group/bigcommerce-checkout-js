@@ -1,9 +1,10 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
 
 const DISPLAY_NAME_MAP = {
     credit_card: 'Credit Card',
     ecp: 'Electronic Check Presentment',
     sepa_direct_debit: 'SEPA',
+    ideal: 'iDEAL',
     pay_by_bank: 'Pay by Bank',
 };
 
@@ -33,5 +34,6 @@ export function getBlueSnapDirect(
                 { issuerId: 'test-bank-1', issuerName: 'Test Bank1' },
             ],
         },
+        skipRedirectConfirmationAlert: false,
     };
 }

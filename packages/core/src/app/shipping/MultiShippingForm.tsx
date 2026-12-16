@@ -1,324 +1,179 @@
-import {
-    Address,
-    AddressRequestBody,
-    Cart,
-    CheckoutSelectors,
-    CheckoutStoreSelector,
-    Consignment,
-    ConsignmentAssignmentRequestBody,
-    Country,
-    CustomerAddress,
-    FormField,
-} from '@bigcommerce/checkout-sdk';
-import { FormikProps } from 'formik';
-import React, { PureComponent, ReactNode } from 'react';
-
-import { preventDefault } from '@bigcommerce/checkout/dom-utils';
-import { TranslatedLink, TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import React, { type FunctionComponent, type ReactNode, useMemo, useState } from 'react';
 
 import {
-    AddressFormModal,
-    AddressFormValues,
-    isValidAddress,
-    mapAddressFromFormValues,
-} from '../address';
-import { ErrorModal } from '../common/error';
-import stripFFLFromCheckoutNotes from '../order/stripFFLFromCheckoutNotes';
-import { Form } from '../ui/form';
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
+import { Alert, AlertType, Button, ButtonVariant } from '@bigcommerce/checkout/ui';
 
-import { AssignItemFailedError, AssignItemInvalidAddressError } from './errors';
-import getShippableItemsCount from './getShippableItemsCount';
-import getShippableLineItems from './getShippableLineItems';
-import hasSelectedShippingOptions from './hasSelectedShippingOptions';
-import hasUnassignedLineItems from './hasUnassignedLineItems';
-import ItemAddressSelect from './ItemAddressSelect';
-import ShippableItem from './ShippableItem';
-import ShippingFormFooter from './ShippingFormFooter';
-import updateShippableItems from './updateShippableItems';
 import { withFormikExtended } from '../common/form';
+import stripFFLFromCheckoutNotes from '../order/stripFFLFromCheckoutNotes';
 
-export interface MultiShippingFormProps {
-    addresses: CustomerAddress[];
-    cart: Cart;
-    cartHasChanged: boolean;
-    consignments: Consignment[];
-    customerMessage: string;
-    orderCommentDraft?: string;
-    isGuest: boolean;
-    isLoading: boolean;
-    shouldShowOrderComments: boolean;
-    defaultCountryCode?: string;
-    countries?: Country[];
-    countriesWithAutocomplete: string[];
-    googleMapsApiKey?: string;
-    isFloatingLabelEnabled?: boolean;
-    isInitialValueLoaded: boolean;
-    assignItem(consignment: ConsignmentAssignmentRequestBody): Promise<CheckoutSelectors>;
-    onCreateAccount(): void;
-    createCustomerAddress(address: AddressRequestBody): void;
-    onSignIn(): void;
-    getFields(countryCode?: string): FormField[];
-    onSubmit(values: MultiShippingFormValues): void;
-    onOrderCommentChange?(value: string): void;
-    onUnhandledError(error: Error): void;
-    onUseNewAddress(address: Address, itemId: string): void;
-}
-
-interface ShippableItemId {
-    key: string;
-    itemId: string;
-}
-
-export interface MultiShippingFormState {
-    items: ShippableItem[];
-    itemAddingAddress?: ShippableItemId;
-    createCustomerAddressError?: Error;
-}
-
-class MultiShippingForm extends PureComponent<
-    MultiShippingFormProps & WithLanguageProps & FormikProps<MultiShippingFormValues>,
-    MultiShippingFormState
-> {
-    static getDerivedStateFromProps(
-        { cart, consignments }: MultiShippingFormProps,
-        state: MultiShippingFormState,
-    ) {
-        if (!state || !state.items || getShippableItemsCount(cart) !== state.items.length) {
-            return { items: getShippableLineItems(cart, consignments) };
-        }
-
-        return null;
-    }
-
-    state: MultiShippingFormState = { items: [] };
-
-    componentDidUpdate(previousProps: MultiShippingFormProps & FormikProps<MultiShippingFormValues>): void {
-        const previousSeed = previousProps.orderCommentDraft ??
-            stripFFLFromCheckoutNotes(previousProps.customerMessage);
-        const nextSeed = this.props.orderCommentDraft ??
-            stripFFLFromCheckoutNotes(this.props.customerMessage);
-
-        if (
-            previousSeed !== nextSeed &&
-            this.props.values.orderComment === previousSeed
-        ) {
-            this.props.setFieldValue('orderComment', nextSeed, false);
-        }
-    }
-
-    render(): ReactNode {
-        const {
-            addresses,
-            consignments,
-            cart,
-            isGuest,
-            onSignIn,
-            onCreateAccount,
-            cartHasChanged,
-            shouldShowOrderComments,
-            isInitialValueLoaded,
-            isLoading,
-            getFields,
-            defaultCountryCode,
-            countries,
-            countriesWithAutocomplete,
-            googleMapsApiKey,
-            isFloatingLabelEnabled,
-            onOrderCommentChange,
-        } = this.props;
-
-        const { items, itemAddingAddress, createCustomerAddressError } = this.state;
-
-        if (isGuest) {
-            return (
-                <div className="checkout-step-info">
-                    <TranslatedString id="shipping.multishipping_guest_intro" />{' '}
-                    <a
-                        data-test="shipping-sign-in-link"
-                        href="#"
-                        onClick={preventDefault(onSignIn)}
-                    >
-                        <TranslatedString id="shipping.multishipping_guest_sign_in" />
-                    </a>{' '}
-                    <TranslatedLink
-                        id="shipping.multishipping_guest_create"
-                        onClick={onCreateAccount}
-                    />
-                </div>
-            );
-        }
-
-        return (
-            <>
-                <ErrorModal
-                    error={createCustomerAddressError}
-                    message={
-                        <>
-                            <TranslatedString id="address.consignment_address_updated_text" />{' '}
-                            <TranslatedString id="customer.create_address_error" />
-                        </>
-                    }
-                    onClose={this.handleCloseErrorModal}
-                    shouldShowErrorCode={false}
-                />
-                <AddressFormModal
-                    countries={countries}
-                    countriesWithAutocomplete={countriesWithAutocomplete}
-                    defaultCountryCode={defaultCountryCode}
-                    getFields={getFields}
-                    googleMapsApiKey={googleMapsApiKey}
-                    isFloatingLabelEnabled={isFloatingLabelEnabled}
-                    isLoading={isLoading}
-                    isOpen={!!itemAddingAddress}
-                    onRequestClose={this.handleCloseAddAddressForm}
-                    onSaveAddress={this.handleSaveAddress}
-                />
-
-                <Form>
-                    <ul className="consignmentList">
-                        {items.map((item) => (
-                            <li key={item.key}>
-                                <ItemAddressSelect
-                                    addresses={addresses}
-                                    item={item}
-                                    onSelectAddress={this.handleSelectAddress}
-                                    onUseNewAddress={this.handleUseNewAddress}
-                                />
-                            </li>
-                        ))}
-                    </ul>
-
-                    <ShippingFormFooter
-                        cartHasChanged={cartHasChanged}
-                        isInitialValueLoaded={isInitialValueLoaded}
-                        isLoading={isLoading}
-                        isMultiShippingMode={true}
-                        shouldDisableSubmit={this.shouldDisableSubmit()}
-                        shouldShowOrderComments={shouldShowOrderComments}
-                        shouldShowShippingOptions={
-                            !hasUnassignedLineItems(consignments, cart.lineItems)
-                        }
-                        onOrderCommentChange={onOrderCommentChange}
-                    />
-                </Form>
-            </>
-        );
-    }
-
-    private handleCloseErrorModal: () => void = () => {
-        this.setState({ createCustomerAddressError: undefined });
-    };
-
-    private handleSaveAddress: (address: AddressFormValues) => void = async (address) => {
-        const { createCustomerAddress } = this.props;
-        const { itemAddingAddress } = this.state;
-
-        if (!itemAddingAddress) {
-            return;
-        }
-
-        const shippingAddress = mapAddressFromFormValues(address);
-
-        await this.handleSelectAddress(
-            shippingAddress,
-            itemAddingAddress.itemId,
-            itemAddingAddress.key,
-        );
-
-        try {
-            await createCustomerAddress(shippingAddress);
-        } catch (error) {
-            if (error instanceof Error) {
-                this.setState({ createCustomerAddressError: error });
-            }
-        }
-
-        this.setState({
-            itemAddingAddress: undefined,
-        });
-    };
-
-    private handleUseNewAddress: (itemId: string, itemKey: string) => void = (
-        itemId,
-        itemKey,
-    ) => {
-        this.setState({
-            itemAddingAddress: {
-                key: itemKey,
-                itemId,
-            },
-        });
-    };
-
-    private handleCloseAddAddressForm: () => void = () => {
-        this.setState({
-            itemAddingAddress: undefined,
-        });
-    };
-
-    private handleSelectAddress: (
-        address: Address,
-        itemId: string,
-        itemKey: string,
-    ) => Promise<void> = async (address, itemId, itemKey) => {
-        const { assignItem, onUnhandledError, getFields } = this.props;
-
-        if (!isValidAddress(address, getFields(address.countryCode))) {
-            return onUnhandledError(new AssignItemInvalidAddressError());
-        }
-
-        try {
-            const { data } = await assignItem({
-                address,
-                lineItems: [
-                    {
-                        itemId,
-                        quantity: 1,
-                    },
-                ],
-            });
-
-            this.syncItems(itemKey, address, data);
-        } catch (error) {
-            if (error instanceof Error) {
-                onUnhandledError(new AssignItemFailedError(error));
-            }
-        }
-    };
-
-    private shouldDisableSubmit: () => boolean = () => {
-        const { isLoading, consignments } = this.props;
-
-        return isLoading || !hasSelectedShippingOptions(consignments);
-    };
-
-    private syncItems: (key: string, address: Address, data: CheckoutStoreSelector) => void = (
-        key,
-        address,
-        data,
-    ) => {
-        const { items: currentItems } = this.state;
-        const items = updateShippableItems(
-            currentItems,
-            {
-                updatedItemIndex: currentItems.findIndex((item) => item.key === key),
-                address,
-            },
-            {
-                cart: data.getCart(),
-                consignments: data.getConsignments(),
-            },
-        );
-
-        if (items) {
-            this.setState({ items });
-        }
-    };
-}
+import ConsignmentListItem from './ConsignmentListItem';
+import hasSelectedShippingOptions from './hasSelectedShippingOptions';
+import { useMultiShippingConsignmentItems } from './hooks/useMultishippingConsignmentItems';
+import { useShipping } from './hooks/useShipping';
+import { useShippingComment } from './hooks/useShippingComment';
+import isSelectedShippingOptionValid from './isSelectedShippingOptionValid';
+import MultiShippingFormFooter from './MultiShippingFormFooter';
+import { type MultiShippingConsignmentData } from './MultishippingType';
+import './MultiShippingForm.scss';
+import NewConsignment from './NewConsignment';
+import { ShippingExpectationMessage } from './ShippingExpectationMessage';
 
 export interface MultiShippingFormValues {
     orderComment: string;
 }
+
+export interface MultiShippingFormProps {
+    cartHasChanged: boolean;
+    customerMessage: string;
+    orderCommentDraft?: string;
+    onOrderCommentChange?(value: string): void;
+    defaultCountryCode?: string;
+    onUnhandledError(error: Error): void;
+    onSubmit(values: MultiShippingFormValues): void;
+}
+
+const MultiShippingForm: FunctionComponent<MultiShippingFormProps> = ({
+    defaultCountryCode,
+    customerMessage,
+    orderCommentDraft,
+    onOrderCommentChange,
+    onUnhandledError,
+    cartHasChanged,
+}: MultiShippingFormProps) => {
+    useShippingComment(orderCommentDraft ?? stripFFLFromCheckoutNotes(customerMessage));
+
+    const [errorConsignmentNumber, setErrorConsignmentNumber] = useState<number | undefined>();
+
+    const {
+        consignments,
+        defaultShippingExpectationMessage,
+        shouldShowOrderComments,
+        shippingQuoteFailedMessage,
+        isLoading,
+    } = useShipping();
+    const {
+        unassignedItems: { lineItems: unassignedLineItems, shippableItemsCount },
+        consignmentList,
+    } = useMultiShippingConsignmentItems();
+
+    const [isAddShippingDestination, setIsAddShippingDestination] = useState(
+        consignments.length === 0,
+    );
+
+    const isEveryConsignmentHasShippingOption = hasSelectedShippingOptions(consignments);
+    const shouldDisableSubmit = useMemo(() => {
+        return (
+            isLoading ||
+            !!unassignedLineItems.length ||
+            !isEveryConsignmentHasShippingOption ||
+            !isSelectedShippingOptionValid(consignments)
+        );
+    }, [isLoading, consignments]);
+
+    const handleAddShippingDestination = () => {
+        if (!isAddShippingDestination && !isEveryConsignmentHasShippingOption) {
+            const errorConsignmentIndex = consignments.findIndex(
+                (consignment) => !consignment.selectedShippingOption,
+            );
+
+            if (errorConsignmentIndex === -1) {
+                setIsAddShippingDestination(true);
+
+                return;
+            }
+
+            setErrorConsignmentNumber(errorConsignmentIndex + 1);
+        } else if (isAddShippingDestination) {
+            setErrorConsignmentNumber(consignments.length + 1);
+        } else {
+            setErrorConsignmentNumber(undefined);
+            setIsAddShippingDestination(true);
+        }
+    };
+
+    const hasUnassignedItems = shippableItemsCount > 0;
+
+    const renderAllocatedBanner = (shippableItemsCount: number): ReactNode => {
+        if (shippableItemsCount > 0) {
+            return (
+                <Alert additionalClassName="body-regular" type={AlertType.Info}>
+                    <TranslatedString
+                        data={{ count: shippableItemsCount }}
+                        id="shipping.multishipping_item_to_allocate_message"
+                    />
+                </Alert>
+            );
+        }
+
+        return (
+            <Alert additionalClassName="body-regular" type={AlertType.Success}>
+                <TranslatedString id="shipping.multishipping_all_items_allocated_message" />
+            </Alert>
+        );
+    };
+    const resetErrorConsignmentNumber = () => {
+        setErrorConsignmentNumber(undefined);
+    };
+
+    return (
+        <>
+            <ShippingExpectationMessage message={defaultShippingExpectationMessage} />
+            {renderAllocatedBanner(shippableItemsCount)}
+            {consignmentList.map((consignment: MultiShippingConsignmentData) => (
+                <ConsignmentListItem
+                    consignment={consignment}
+                    consignmentNumber={consignment.consignmentNumber}
+                    defaultCountryCode={defaultCountryCode}
+                    isLoading={isLoading}
+                    key={consignment.id}
+                    onUnhandledError={onUnhandledError}
+                    resetErrorConsignmentNumber={resetErrorConsignmentNumber}
+                    shippingQuoteFailedMessage={shippingQuoteFailedMessage}
+                />
+            ))}
+            {isAddShippingDestination && (
+                <NewConsignment
+                    consignmentNumber={consignments.length === 0 ? 1 : consignments.length + 1}
+                    defaultCountryCode={defaultCountryCode}
+                    isLoading={isLoading}
+                    onUnhandledError={onUnhandledError}
+                    resetErrorConsignmentNumber={resetErrorConsignmentNumber}
+                    setIsAddShippingDestination={setIsAddShippingDestination}
+                />
+            )}
+            {hasUnassignedItems && (
+                <Button
+                    className="body-regular add-consignment-button"
+                    onClick={handleAddShippingDestination}
+                    variant={ButtonVariant.Secondary}
+                >
+                    <TranslatedString id="shipping.multishipping_add_new_destination" />
+                </Button>
+            )}
+            {Boolean(errorConsignmentNumber) && (
+                <div className="form-field--error">
+                    <span className="form-inlineMessage">
+                        <TranslatedString
+                            data={{ consignmentNumber: errorConsignmentNumber }}
+                            id="shipping.multishipping_incomplete_consignment_error"
+                        />
+                    </span>
+                </div>
+            )}
+            <MultiShippingFormFooter
+                cartHasChanged={cartHasChanged}
+                isLoading={isLoading}
+                onOrderCommentChange={onOrderCommentChange}
+                shouldDisableSubmit={shouldDisableSubmit}
+                shouldShowOrderComments={shouldShowOrderComments}
+            />
+        </>
+    );
+};
 
 export default withLanguage(
     withFormikExtended<MultiShippingFormProps & WithLanguageProps, MultiShippingFormValues>({

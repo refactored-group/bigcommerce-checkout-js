@@ -1,11 +1,15 @@
-import { AccountInstrument } from '@bigcommerce/checkout-sdk';
-import { FieldProps } from 'formik';
-import React, { FunctionComponent, memo, useCallback } from 'react';
+import { type AccountInstrument } from '@bigcommerce/checkout-sdk';
+import { type FieldProps } from 'formik';
+import React, { type FunctionComponent, memo, useCallback } from 'react';
 
 import { TranslatedHtml, TranslatedString } from '@bigcommerce/checkout/locale';
-
-import { BasicFormField, Fieldset, Legend } from '../../ui/form';
-import { ModalTrigger, ModalTriggerModalProps } from '../../ui/modal';
+import {
+    BasicFormField,
+    Fieldset,
+    Legend,
+    ModalTrigger,
+    type ModalTriggerModalProps,
+} from '@bigcommerce/checkout/ui';
 
 import AccountInstrumentSelect from './AccountInstrumentSelect';
 import ManageInstrumentsModal from './ManageInstrumentsModal';

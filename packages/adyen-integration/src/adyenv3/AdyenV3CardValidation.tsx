@@ -1,6 +1,10 @@
-import { AdyenValidationState, CardInstrument, PaymentMethod } from '@bigcommerce/checkout-sdk';
+import {
+    type AdyenValidationState,
+    type CardInstrument,
+    type PaymentMethod,
+} from '@bigcommerce/checkout-sdk';
 import classNames from 'classnames';
-import React, { FunctionComponent, useEffect, useState } from 'react';
+import React, { type FunctionComponent, useEffect, useState } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
 
@@ -45,7 +49,7 @@ const getInitialValidationState = ({
 };
 
 const isFieldInvalid = (fieldKey: AdyenCardFields, fieldsValidation: FieldsValidation): boolean =>
-    !!fieldsValidation[fieldKey] && !fieldsValidation[fieldKey]?.valid;
+    !!fieldsValidation[fieldKey] && !fieldsValidation[fieldKey].valid;
 
 const AdyenV3CardValidation: FunctionComponent<AdyenV3CardValidationProps> = ({
     verificationFieldsContainerId,
@@ -99,7 +103,7 @@ const AdyenV3CardValidation: FunctionComponent<AdyenV3CardValidationProps> = ({
         isFieldInvalid(key, fieldsValidation) && (
             <span
                 className="adyen-checkout-input__inline-validation adyen-checkout-input__inline-validation--invalid"
-                style={{ transform: 'none', right: '20px' }}
+                style={{ position: 'absolute', top: '50%', transform: 'none', right: '20px' }}
             >
                 <img
                     alt="adyen-checkout-icon"

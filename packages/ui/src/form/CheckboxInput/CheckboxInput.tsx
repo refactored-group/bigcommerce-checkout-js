@@ -1,7 +1,7 @@
 import classNames from 'classnames';
-import React, { forwardRef, ReactNode, Ref } from 'react';
+import React, { forwardRef, type ReactNode, type Ref } from 'react';
 
-import { Input, InputProps } from '../Input';
+import { Input, type InputProps } from '../Input';
 import { Label } from '../Label';
 
 export interface CheckboxInputProps extends InputProps {
@@ -13,7 +13,7 @@ export interface CheckboxInputProps extends InputProps {
 
 const CheckboxInput = forwardRef(
     (
-        { additionalClassName, label, id, ...rest }: CheckboxInputProps,
+        { additionalClassName, label, id, testId, ...rest }: CheckboxInputProps,
         ref: Ref<HTMLInputElement>,
     ) => (
         <>
@@ -23,12 +23,16 @@ const CheckboxInput = forwardRef(
                     'form-checkbox',
                     'optimizedCheckout-form-checkbox',
                     additionalClassName,
+                    'floating-form-field-input',
                 )}
                 id={id}
                 ref={ref}
+                testId={testId}
                 type="checkbox"
             />
-            <Label htmlFor={id}>{label}</Label>
+            <Label additionalClassName="body-regular" htmlFor={id}>
+                {label}
+            </Label>
         </>
     ),
 );

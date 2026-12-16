@@ -1,71 +1,136 @@
-// eslint-disable-next-line import/no-extraneous-dependencies
-import { Placement } from 'popper.js';
-import React, { Component, ReactEventHandler, ReactNode } from 'react';
+import { type Placement, type PositioningStrategy } from '@popperjs/core';
+import React, {
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactEventHandler,
+    type ReactNode,
+    useId,
+    useRef,
+    useState,
+} from 'react';
 import { Manager, Popper, Reference } from 'react-popper';
 
-export interface TooltipTriggerProps {
+import './TooltipTrigger.scss';
+
+interface TooltipTriggerProps {
+    ariaLabel?: string;
     placement?: Placement;
+    strategy?: PositioningStrategy;
     tooltip: ReactNode;
+    children?: ReactNode;
 }
 
-export interface TooltipTriggerState {
-    shouldShow: boolean;
-}
+const TooltipTrigger: React.FC<TooltipTriggerProps> = ({
+    ariaLabel,
+    children,
+    placement = 'bottom',
+    strategy = 'absolute',
+    tooltip,
+}) => {
+    const [shouldShow, setShouldShow] = useState(false);
+    const isPointerOverTooltipRef = useRef(false);
+    const tooltipId = useId();
 
-export default class TooltipTrigger extends Component<TooltipTriggerProps, TooltipTriggerState> {
-    static defaultProps = {
-        placement: 'bottom',
+    const handleShow: ReactEventHandler<HTMLElement> = () => {
+        setShouldShow(true);
     };
 
-    state: Readonly<TooltipTriggerState> = {
-        shouldShow: false,
+    const handleHide: ReactEventHandler<HTMLElement> = () => {
+        isPointerOverTooltipRef.current = false;
+        setShouldShow(false);
     };
 
-    render() {
-        const { children, placement, tooltip } = this.props;
-        const { shouldShow } = this.state;
+    const handleBlur: ReactEventHandler<HTMLElement> = () => {
+        if (!isPointerOverTooltipRef.current) {
+            setShouldShow(false);
+        }
+    };
 
-        return (
-            <Manager>
-                <Reference>
-                    {({ ref }) => (
+    const handleTooltipEnter: ReactEventHandler<HTMLElement> = () => {
+        isPointerOverTooltipRef.current = true;
+        setShouldShow(true);
+    };
+
+    const handleClick = (event: MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        setShouldShow(true);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setShouldShow(true);
+
+            return;
+        }
+
+        if (event.key === 'Escape' && shouldShow) {
+            event.stopPropagation();
+            isPointerOverTooltipRef.current = false;
+            setShouldShow(false);
+        }
+    };
+
+    const triggerProps = {
+        onBlur: handleBlur,
+        onFocus: handleShow,
+        onMouseEnter: handleShow,
+        onMouseLeave: handleHide,
+    };
+
+    return (
+        <Manager>
+            <Reference>
+                {({ ref }) =>
+                    ariaLabel ? (
                         <span
-                            onBlur={this.handleHide}
-                            onFocus={this.handleShow}
-                            onMouseEnter={this.handleShow}
-                            onMouseLeave={this.handleHide}
+                            {...triggerProps}
+                            aria-describedby={shouldShow ? tooltipId : undefined}
+                            aria-label={ariaLabel}
+                            className="tooltip-trigger"
+                            onClick={handleClick}
+                            onKeyDown={handleKeyDown}
                             ref={ref}
+                            role="button"
+                            tabIndex={0}
                         >
                             {children}
                         </span>
-                    )}
-                </Reference>
+                    ) : (
+                        <span {...triggerProps} ref={ref}>
+                            {children}
+                        </span>
+                    )
+                }
+            </Reference>
 
-                <Popper
-                    modifiers={{
-                        hide: { enabled: false },
-                        flip: { enabled: false },
-                        preventOverflow: { enabled: false },
-                    }}
-                    placement={placement}
-                >
-                    {({ ref, style }) =>
-                        shouldShow && (
-                            <div ref={ref} style={style}>
-                                {tooltip}
-                            </div>
-                        )
-                    }
-                </Popper>
-            </Manager>
-        );
-    }
+            <Popper
+                modifiers={[
+                    { name: 'hide', enabled: false },
+                    { name: 'flip', enabled: false },
+                    { name: 'preventOverflow', enabled: false },
+                ]}
+                placement={placement}
+                strategy={strategy}
+            >
+                {({ ref, style }) =>
+                    shouldShow && (
+                        <div
+                            className="tooltip-popper"
+                            id={tooltipId}
+                            onMouseEnter={handleTooltipEnter}
+                            onMouseLeave={handleHide}
+                            ref={ref}
+                            role="tooltip"
+                            style={style}
+                        >
+                            {tooltip}
+                        </div>
+                    )
+                }
+            </Popper>
+        </Manager>
+    );
+};
 
-    private handleShow: ReactEventHandler<HTMLElement> = () => {
-        this.setState({ shouldShow: true });
-    };
-
-    private handleHide: ReactEventHandler<HTMLElement> = () => {
-        this.setState({ shouldShow: false });
-    };
-}
+export default TooltipTrigger;

@@ -1,6 +1,7 @@
 /* istanbul ignore file */
 export { AccountInstrumentFieldset } from './AccountInstrumentFieldset';
 export { AccountInstrumentSelect } from './AccountInstrumentSelect';
+export { AutoVaultingDisclaimer } from './AutoVaultingDisclaimer';
 export { CardInstrumentFieldset } from './CardInstrumentFieldset';
 export { getInstrumentValidationSchema } from './getInstrumentValidationSchema';
 export { InstrumentSelect } from './InstrumentSelect';
@@ -12,5 +13,8 @@ export { ManageAchInstrumentsTable } from './ManageAchInstrumentsTable';
 export { ManageInstrumentsAlert } from './ManageInstrumentsAlert';
 export { ManageInstrumentsModal } from './ManageInstrumentsModal';
 export { mapFromInstrumentCardType } from './mapFromInstrumentCardType';
-export { SignOutLink, SignOutLinkProps } from './SignOutLink';
+export type { SignOutLinkProps } from './SignOutLink';
+export { SignOutLink } from './SignOutLink';
 export { StoreInstrumentFieldset } from './StoreInstrumentFieldset';
+export type { WalletVaultingFieldsProps } from './WalletVaultingFields';
+export { WalletVaultingFields } from './WalletVaultingFields';

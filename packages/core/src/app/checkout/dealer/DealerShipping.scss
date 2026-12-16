@@ -1,3 +1,6 @@
+@import '../../../scss/Base';
+@import '../../../scss/enhancedThemeV1/mixins';
+
 .multiShip-text {
     color: red;
     font-weight: bold;
@@ -15,12 +18,98 @@
         }
     }
 
-    // Recipient name lives at the top of the section; give it a little breathing
-    // room before the next block (state dropdown / FFL alert / dealer button).
-    // Targets the dedicated class instead of `:first-child` so the rule survives
-    // any future re-ordering of children in the section.
-    > .checkout-address.recipient-name-fields {
-        margin-bottom: 20px;
+    // Let the native fieldset set the outer gap. Keep the space between
+    // stacked names on small screens, including when labels float.
+    .recipient-name-fields > .dynamic-form-field {
+        &:last-child {
+            margin-bottom: 0;
+        }
+
+        @include breakpoint("small") {
+            margin-bottom: 0;
+        }
+    }
+
+    .ffl-consignment-area {
+        display: flex;
+        flex-direction: column;
+        gap: spacing("half");
+
+        .automaticFfl-panel,
+        .automaticFfl-dealerButton {
+            margin-bottom: 0;
+        }
+    }
+
+    .automaticFfl-panel .alertBox-message p {
+        margin-bottom: spacing("half");
+
+        &:last-child {
+            margin-bottom: 0;
+        }
+    }
+
+    // Use the native responsive figure column, capped at the original
+    // checkout's image widths in the wider Shipping step.
+    .consignment {
+        align-items: center;
+        margin: 0 0 spacing("half");
+
+        .consignment-product-figure {
+            margin: 0;
+            max-width: calc(88px + #{spacing("double")});
+            min-width: spacing("double") + spacing("double");
+
+            &:empty {
+                display: none;
+            }
+
+            img {
+                display: block;
+                height: auto;
+                max-width: 100%;
+            }
+        }
+
+        .consignment-product-body {
+            min-width: 0;
+            overflow-wrap: anywhere;
+
+            h4, h5 {
+                margin-bottom: 0;
+            }
+        }
+    }
+
+    // The dealer panel already supplies the left inset.
+    .ffl-consignment-area .consignment-product-figure {
+        max-width: calc(97px + #{spacing("single")});
+        min-width: spacing("double") + spacing("single");
+        padding-left: 0;
+    }
+
+    .multiShip-text .consignment {
+        margin: spacing("half") 0 0;
+    }
+
+    @include enhancedThemeV1 {
+        .automaticFfl-panel--warning {
+            padding-block: spacing("single");
+
+            // Add to the existing half gap to match BigCommerce's fieldset margin.
+            & + .form-action {
+                margin-top: spacing("third");
+            }
+        }
+
+        .automaticFfl-panel--selected .tel:not(:empty) {
+            display: block;
+        }
+
+        .ffl-consignment-area:has(+ .non-ffl-consignment-area) {
+            // The existing checkout adds 10px after the button's native margin.
+            margin-bottom: calc(#{spacing("single")} + 10px);
+        }
     }
 
     // Keep child content tied to each panel's computed foreground so checkout

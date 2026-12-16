@@ -1,4 +1,4 @@
-import { useCheckout } from '@bigcommerce/checkout/payment-integration-api';
+import { useCheckout } from '@bigcommerce/checkout/contexts';
 
 import isPayPalFastlaneCustomer from './is-paypal-fastlane-customer';
 import isPayPalFastlaneMethod from './is-paypal-fastlane-method';
@@ -6,20 +6,18 @@ import isPayPalFastlaneMethod from './is-paypal-fastlane-method';
 const usePayPalFastlaneAddress = () => {
     const { checkoutState } = useCheckout();
     const { getConfig, getPaymentProviderCustomer } = checkoutState.data;
-    const paymentWithCustomCheckout =
+    const paymentWithCustomCheckout: string =
         getConfig()?.checkoutSettings.providerWithCustomCheckout || '';
 
     const isPayPalFastlaneEnabled = isPayPalFastlaneMethod(paymentWithCustomCheckout);
 
-    const paymentProviderCustomer = getPaymentProviderCustomer();
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+    const paymentProviderCustomer = getPaymentProviderCustomer() || undefined;
     const paypalFastlaneCustomer = isPayPalFastlaneCustomer(paymentProviderCustomer)
         ? paymentProviderCustomer
         : {};
 
-    const customerAuthenticationState =
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        paymentProviderCustomer?.authenticationState;
-
+    const customerAuthenticationState = paypalFastlaneCustomer.authenticationState;
     const paypalFastlaneAddresses = paypalFastlaneCustomer.addresses || [];
 
     const shouldShowPayPalFastlaneLabel =
@@ -29,8 +27,7 @@ const usePayPalFastlaneAddress = () => {
         paypalFastlaneAddresses.length > 0 &&
         customerAuthenticationState &&
         customerAuthenticationState !== 'CANCELED' &&
-        customerAuthenticationState !== 'unrecognized' &&
-        getConfig()?.checkoutSettings.features['PAYPAL-3996.paypal_fastlane_shipping_update'];
+        customerAuthenticationState !== 'unrecognized';
 
     return {
         isPayPalFastlaneEnabled,

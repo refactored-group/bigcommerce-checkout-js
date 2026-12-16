@@ -1,22 +1,23 @@
 import '@testing-library/jest-dom';
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
     createLanguageService,
-    PaymentInitializeOptions,
-    PaymentRequestOptions,
+    type PaymentInitializeOptions,
+    type PaymentRequestOptions,
 } from '@bigcommerce/checkout-sdk';
+import { createBlueSnapDirectAPMPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/bluesnap-direct';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
     CheckoutContext,
     PaymentFormContext,
-    PaymentFormService,
-    PaymentMethodProps,
-} from '@bigcommerce/checkout/payment-integration-api';
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { type PaymentMethodProps } from '@bigcommerce/checkout/payment-integration-api';
 import {
     getCustomer,
     getGuestCustomer,
@@ -96,6 +97,7 @@ describe('BlueSnapDirectSepa payment method', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: 'bluesnapdirect',
             methodId: 'sepa_direct_debit',
+            integrations: [createBlueSnapDirectAPMPaymentStrategy],
         });
     });
 
@@ -116,7 +118,7 @@ describe('BlueSnapDirectSepa payment method', () => {
     it('should enable submit button if user grants permission', () => {
         const {
             paymentForm: { disableSubmit },
-            method,
+            method: paymentMethod,
         } = props;
 
         render(<BlueSnapDirectSepaTest />);
@@ -130,8 +132,8 @@ describe('BlueSnapDirectSepa payment method', () => {
         fireEvent.click(permissionChangeCheckbox);
 
         expect(disableSubmit).toHaveBeenCalledTimes(2);
-        expect(disableSubmit).toHaveBeenNthCalledWith(1, method, true);
-        expect(disableSubmit).toHaveBeenNthCalledWith(2, method, false);
+        expect(disableSubmit).toHaveBeenNthCalledWith(1, paymentMethod, true);
+        expect(disableSubmit).toHaveBeenNthCalledWith(2, paymentMethod, false);
     });
 
     it('should be deinitialized with the required config', () => {

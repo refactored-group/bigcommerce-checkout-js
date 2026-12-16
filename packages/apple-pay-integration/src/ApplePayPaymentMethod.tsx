@@ -1,12 +1,14 @@
-import React, { FunctionComponent, useEffect } from 'react';
+import { createApplePayPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/apple-pay';
+import React, { type FunctionComponent, useEffect } from 'react';
 
+import { WalletVaultingFields } from '@bigcommerce/checkout/instrument-utils';
 import {
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 
-const ApplePaymentMethod: FunctionComponent<PaymentMethodProps> = ({
+const ApplePayPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
     method,
     checkoutService,
     language,
@@ -18,6 +20,7 @@ const ApplePaymentMethod: FunctionComponent<PaymentMethodProps> = ({
                 await checkoutService.initializePayment({
                     gatewayId: method.gateway,
                     methodId: method.id,
+                    integrations: [createApplePayPaymentStrategy],
                     applepay: {
                         shippingLabel: language.translate('cart.shipping_text'),
                         subtotalLabel: language.translate('cart.subtotal_text'),
@@ -50,11 +53,10 @@ const ApplePaymentMethod: FunctionComponent<PaymentMethodProps> = ({
         };
     }, [checkoutService, language, method, onUnhandledError]);
 
-    // eslint-disable-next-line react/jsx-no-useless-fragment
-    return <></>;
+    return <WalletVaultingFields method={method} />;
 };
 
 export default toResolvableComponent<PaymentMethodProps, PaymentMethodResolveId>(
-    ApplePaymentMethod,
+    ApplePayPaymentMethod,
     [{ id: 'applepay' }],
 );

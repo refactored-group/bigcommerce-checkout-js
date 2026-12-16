@@ -1,23 +1,28 @@
-import { FieldProps } from 'formik';
-import React, { FunctionComponent, useCallback, useMemo } from 'react';
+import { type FieldProps } from 'formik';
+import React, { type FunctionComponent, useCallback, useMemo } from 'react';
 
+import { useThemeContext } from '@bigcommerce/checkout/contexts';
 import { TranslatedString } from '@bigcommerce/checkout/locale';
-
-import { Fieldset, FormField, Label, Legend, TextInput } from '../ui/form';
+import { Fieldset, FormField, Label, Legend, TextInput } from '@bigcommerce/checkout/ui';
 
 export interface OrderCommentsProps {
-    readonly disabled?: boolean;
+    disabled?: boolean;
     onChange?(value: string): void;
 }
 
 const OrderComments: FunctionComponent<OrderCommentsProps> = ({ disabled, onChange }) => {
+    const { enhancedThemeV1 } = useThemeContext();
+    const orderCommentLabelId = enhancedThemeV1
+        ? 'shipping.order_comment_label_v2'
+        : 'shipping.order_comment_label';
+
     const renderLabel = useCallback(
-        (name) => (
+        (name: string) => (
             <Label hidden htmlFor={name}>
-                <TranslatedString id="shipping.order_comment_label" />
+                <TranslatedString id={orderCommentLabelId} />
             </Label>
         ),
-        [],
+        [orderCommentLabelId],
     );
 
     const renderInput = useCallback(
@@ -26,6 +31,7 @@ const OrderComments: FunctionComponent<OrderCommentsProps> = ({ disabled, onChan
                 {...field}
                 autoComplete="off"
                 disabled={disabled}
+                id="orderComment"
                 maxLength={2000}
             />
         ),
@@ -35,10 +41,10 @@ const OrderComments: FunctionComponent<OrderCommentsProps> = ({ disabled, onChan
     const legend = useMemo(
         () => (
             <Legend>
-                <TranslatedString id="shipping.order_comment_label" />
+                <TranslatedString id={orderCommentLabelId} />
             </Legend>
         ),
-        [],
+        [orderCommentLabelId],
     );
 
     return (

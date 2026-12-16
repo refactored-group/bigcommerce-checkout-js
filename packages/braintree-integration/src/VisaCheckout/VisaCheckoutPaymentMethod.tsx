@@ -1,10 +1,11 @@
-import { PaymentInitializeOptions } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, useCallback } from 'react';
+import { type PaymentInitializeOptions } from '@bigcommerce/checkout-sdk';
+import { createBraintreeVisaCheckoutPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/braintree';
+import React, { type FunctionComponent, useCallback } from 'react';
 
 import {
-    CheckoutButtonResolveId,
+    type CheckoutButtonResolveId,
     PaymentMethodId,
-    PaymentMethodProps,
+    type PaymentMethodProps,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 import { WalletButtonPaymentMethodComponent } from '@bigcommerce/checkout/wallet-button-integration';
@@ -28,6 +29,7 @@ const VisaCheckoutPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
                         ...options,
                         gatewayId: method.gateway,
                         methodId: method.id,
+                        integrations: [createBraintreeVisaCheckoutPaymentStrategy],
                     });
                 } catch (error) {
                     if (error instanceof Error) {
@@ -38,6 +40,7 @@ const VisaCheckoutPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
             const mergedOptions = {
                 ...defaultOptions,
+                integrations: [createBraintreeVisaCheckoutPaymentStrategy],
                 braintreevisacheckout: {
                     onError: onUnhandledError,
                     onPaymentSelect: () => reinitializePayment(mergedOptions),

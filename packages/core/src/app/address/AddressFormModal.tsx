@@ -1,19 +1,28 @@
-import { Country, FormField } from '@bigcommerce/checkout-sdk';
-import { FormikProps, withFormik } from 'formik';
-import React, { FunctionComponent } from 'react';
+import { type Address, type FormField } from '@bigcommerce/checkout-sdk';
+import classNames from 'classnames';
+import { type FormikProps, withFormik } from 'formik';
+import React, { type FunctionComponent } from 'react';
 import { lazy } from 'yup';
 
-import { preventDefault } from '@bigcommerce/checkout/dom-utils';
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-
-import { Button, ButtonVariant } from '../ui/button';
-import { Form } from '../ui/form';
-import { LoadingOverlay } from '../ui/loading';
-import { Modal, ModalHeader } from '../ui/modal';
+import { useThemeContext } from '@bigcommerce/checkout/contexts';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
+import {
+    Button,
+    ButtonVariant,
+    Form,
+    LoadingOverlay,
+    Modal,
+    ModalHeader,
+} from '@bigcommerce/checkout/ui';
 
 import AddressForm from './AddressForm';
+import AddressType from './AddressType';
 import getAddressFormFieldsValidationSchema from './getAddressFormFieldsValidationSchema';
-import { AddressFormValues } from './mapAddressToFormValues';
+import mapAddressToFormValues, { type AddressFormValues } from './mapAddressToFormValues';
 
 export interface AddressFormModalProps extends AddressFormProps {
     isOpen: boolean;
@@ -21,51 +30,31 @@ export interface AddressFormModalProps extends AddressFormProps {
 }
 
 export interface AddressFormProps {
-    countries?: Country[];
-    countriesWithAutocomplete: string[];
-    googleMapsApiKey?: string;
     isLoading: boolean;
     shouldShowSaveAddress?: boolean;
     defaultCountryCode?: string;
-    isFloatingLabelEnabled?: boolean;
     getFields(countryCode?: string): FormField[];
     onSaveAddress(address: AddressFormValues): void;
     onRequestClose?(): void;
+    selectedAddress?: Address;
 }
 
 const SaveAddress: FunctionComponent<
     AddressFormProps & WithLanguageProps & FormikProps<AddressFormValues>
-> = ({
-    googleMapsApiKey,
-    getFields,
-    countriesWithAutocomplete,
-    countries,
-    values,
-    setFieldValue,
-    isLoading,
-    onRequestClose,
-    isFloatingLabelEnabled,
-}) => (
+> = ({ getFields, values, setFieldValue, isLoading, onRequestClose, shouldShowSaveAddress }) => (
     <Form autoComplete="on">
         <LoadingOverlay isLoading={isLoading}>
             <AddressForm
-                countries={countries}
-                countriesWithAutocomplete={countriesWithAutocomplete}
                 countryCode={values.countryCode}
                 formFields={getFields(values.countryCode)}
-                googleMapsApiKey={googleMapsApiKey}
-                isFloatingLabelEnabled={isFloatingLabelEnabled}
                 setFieldValue={setFieldValue}
-                shouldShowSaveAddress={false}
+                shouldShowSaveAddress={shouldShowSaveAddress}
+                type={AddressType.Shipping}
             />
             <div className="form-actions">
-                <a
-                    className="button optimizedCheckout-buttonSecondary"
-                    href="#"
-                    onClick={preventDefault(onRequestClose)}
-                >
+                <Button onClick={onRequestClose} variant={ButtonVariant.Secondary}>
                     <TranslatedString id="common.cancel_action" />
-                </a>
+                </Button>
 
                 <Button
                     disabled={isLoading}
@@ -85,22 +74,11 @@ const SaveAddressForm = withLanguage(
         handleSubmit: (values, { props: { onSaveAddress } }) => {
             onSaveAddress(values);
         },
-        mapPropsToValues: ({ defaultCountryCode = '' }) => ({
-            firstName: '',
-            lastName: '',
-            address1: '',
-            address2: '',
-            customFields: {},
-            country: '',
-            countryCode: defaultCountryCode,
-            stateOrProvince: '',
-            stateOrProvinceCode: '',
-            postalCode: '',
-            phone: '',
-            city: '',
-            company: '',
-            shouldSaveAddress: false,
-        }),
+        mapPropsToValues: ({ getFields, selectedAddress }) =>
+            mapAddressToFormValues(
+                getFields(selectedAddress && selectedAddress.countryCode),
+                selectedAddress,
+            ),
         validationSchema: ({ language, getFields }: AddressFormProps & WithLanguageProps) =>
             lazy<Partial<AddressFormValues>>((values) =>
                 getAddressFormFieldsValidationSchema({
@@ -116,22 +94,34 @@ const AddressFormModal: FunctionComponent<AddressFormModalProps> = ({
     onAfterOpen,
     onRequestClose,
     ...addressFormProps
-}) => (
-    <Modal
-        additionalModalClassName="modal--medium"
-        additionalBodyClassName="modal--overflow"
-        header={
-            <ModalHeader>
-                <TranslatedString id="address.add_address_heading" />
-            </ModalHeader>
-        }
-        isOpen={isOpen}
-        onAfterOpen={onAfterOpen}
-        onRequestClose={onRequestClose}
-        shouldShowCloseButton={true}
-    >
-        <SaveAddressForm {...addressFormProps} onRequestClose={onRequestClose} />
-    </Modal>
-);
+}) => {
+    const { enhancedThemeV1 } = useThemeContext();
+
+    return (
+        <Modal
+            additionalBodyClassName="modal--overflow"
+            additionalModalClassName={classNames('modal--medium', 'modal--address', {
+                enhancedThemeV1,
+            })}
+            header={
+                <ModalHeader>
+                    <TranslatedString
+                        id={
+                            enhancedThemeV1
+                                ? 'address.add_address_heading_v2'
+                                : 'address.add_address_heading'
+                        }
+                    />
+                </ModalHeader>
+            }
+            isOpen={isOpen}
+            onAfterOpen={onAfterOpen}
+            onRequestClose={onRequestClose}
+            shouldShowCloseButton={true}
+        >
+            <SaveAddressForm {...addressFormProps} onRequestClose={onRequestClose} />
+        </Modal>
+    );
+};
 
 export default AddressFormModal;

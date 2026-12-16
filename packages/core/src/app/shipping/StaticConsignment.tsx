@@ -1,38 +1,45 @@
-import { Cart, Consignment } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, memo } from 'react';
-import { TranslatedString } from '@bigcommerce/checkout/locale';
+import { type Consignment } from '@bigcommerce/checkout-sdk';
+import React, { type FunctionComponent, memo } from 'react';
 
-import { isPayPalFastlaneAddress, PoweredByPayPalFastlaneLabel, usePayPalFastlaneAddress } from '@bigcommerce/checkout/paypal-fastlane-integration';
+import { TranslatedString } from '@bigcommerce/checkout/locale';
+import {
+    isPayPalFastlaneAddress,
+    PoweredByPayPalFastlaneLabel,
+    usePayPalFastlaneAddress,
+} from '@bigcommerce/checkout/paypal-fastlane-integration';
 
 import { AddressType, StaticAddress } from '../address';
 
 import { StaticShippingOption } from './shippingOption';
 import './StaticConsignment.scss';
-import StaticConsignmentItemList from './StaticConsignmentItemList';
 
 interface StaticConsignmentProps {
     consignment: Consignment;
-    cart: Cart;
-    compactView?: boolean;
 }
 
-const StaticConsignment: FunctionComponent<StaticConsignmentProps> = ({
-    consignment,
-    cart,
-    compactView,
-}) => {
+const StaticConsignment: FunctionComponent<StaticConsignmentProps> = ({ consignment }) => {
     const { paypalFastlaneAddresses } = usePayPalFastlaneAddress();
-    const { shippingAddress: address, selectedShippingOption } = consignment;
-    const showPayPalFastlaneAddressLabel = isPayPalFastlaneAddress(address, paypalFastlaneAddresses);
+
+    const {
+        shippingAddress: address,
+        selectedShippingOption,
+        comparisonShippingCost,
+    } = consignment;
+    const showPayPalFastlaneAddressLabel = isPayPalFastlaneAddress(
+        address,
+        paypalFastlaneAddresses,
+    );
 
     return (
         <div className="staticConsignment">
-            {consignment.selectedPickupOption && <strong><TranslatedString id="pickup.summary_heading" /></strong>}
+            {consignment.selectedPickupOption && (
+                <strong>
+                    <TranslatedString id="pickup.summary_heading" />
+                </strong>
+            )}
             <StaticAddress address={address} type={AddressType.Shipping} />
 
             {showPayPalFastlaneAddressLabel && <PoweredByPayPalFastlaneLabel />}
-
-            {!compactView && <StaticConsignmentItemList cart={cart} consignment={consignment} />}
 
             {selectedShippingOption && !consignment.selectedPickupOption && (
                 <div>
@@ -40,6 +47,7 @@ const StaticConsignment: FunctionComponent<StaticConsignmentProps> = ({
                         <StaticShippingOption
                             displayAdditionalInformation={false}
                             method={selectedShippingOption}
+                            shippingCostAfterDiscount={comparisonShippingCost}
                         />
                     </div>
                 </div>

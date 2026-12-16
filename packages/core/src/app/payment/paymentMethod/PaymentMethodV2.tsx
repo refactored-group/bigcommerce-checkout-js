@@ -1,43 +1,26 @@
-import { CheckoutSelectors, PaymentMethod } from '@bigcommerce/checkout-sdk';
-import React, { ComponentType } from 'react';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
+import React, { type ComponentType, lazy, Suspense } from 'react';
 
-import { withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-import {
-    PaymentFormProvider,
-    PaymentFormValues,
-    PaymentMethodResolveId,
-    PaymentMethodProps as ResolvedPaymentMethodProps,
-} from '@bigcommerce/checkout/payment-integration-api';
+import { PaymentFormProvider, type PaymentFormValues } from '@bigcommerce/checkout/contexts';
+import { withLanguage, type WithLanguageProps } from '@bigcommerce/checkout/locale';
+import { LazyContainer } from '@bigcommerce/checkout/ui';
 
-import { withCheckout, WithCheckoutProps } from '../../checkout';
-import { connectFormik, WithFormikProps } from '../../common/form';
-import { withForm, WithFormProps } from '../../ui/form';
+import { withCheckout, type WithCheckoutProps } from '../../checkout';
+import { connectFormik, type WithFormikProps } from '../../common/form';
 import createPaymentFormService from '../createPaymentFormService';
 import resolvePaymentMethod from '../resolvePaymentMethod';
-import withPayment, { WithPaymentProps } from '../withPayment';
+import withForm, { type WithFormProps } from '../withForm';
+import withPayment, { type WithPaymentProps } from '../withPayment';
 
-import { default as PaymentMethodV1 } from './PaymentMethod';
-import PaymentMethodId from './PaymentMethodId';
+const PaymentMethodV1 = lazy(
+    () => import(/* webpackChunkName: "payment-method-v1" */ './PaymentMethod'),
+);
 
 export interface PaymentMethodProps {
     method: PaymentMethod;
     isEmbedded?: boolean;
     isUsingMultiShipping?: boolean;
-    resolveComponent?(
-        query: PaymentMethodResolveId,
-    ): ComponentType<ResolvedPaymentMethodProps> | undefined;
     onUnhandledError(error: Error): void;
-}
-
-function shouldUsePaymentMethodV1(method: PaymentMethod, checkoutState: CheckoutSelectors) {
-
-    if (method.id === PaymentMethodId.SquareV2) {
-        return !checkoutState.data.getConfig()?.checkoutSettings.features[
-            'PROJECT-4113.squarev2_web_payments_sdk'
-        ];
-    }
-
-    return false;
 }
 
 const PaymentMethodContainer: ComponentType<
@@ -52,6 +35,7 @@ const PaymentMethodContainer: ComponentType<
     checkoutService,
     checkoutState,
     disableSubmit,
+    ensureBillingAddressSaved,
     hidePaymentSubmitButton,
     isEmbedded,
     isSubmitted,
@@ -59,7 +43,6 @@ const PaymentMethodContainer: ComponentType<
     language,
     method,
     onUnhandledError,
-    resolveComponent = resolvePaymentMethod,
     setSubmit,
     setSubmitted,
     setValidationSchema,
@@ -71,25 +54,32 @@ const PaymentMethodContainer: ComponentType<
 
     const paymentContext = {
         disableSubmit,
+        ensureBillingAddressSaved,
         hidePaymentSubmitButton,
         setSubmit,
         setValidationSchema,
     };
 
-    const ResolvedPaymentMethod = resolveComponent({
-        id: method.id,
-        gateway: method.gateway,
-        type: method.type,
-    });
+    const config = checkoutState.data.getConfig();
+    const ResolvedPaymentMethod = resolvePaymentMethod(
+        {
+            id: method.id,
+            gateway: method.gateway,
+            type: method.type,
+        },
+        config?.checkoutSettings,
+    );
 
-    if (!ResolvedPaymentMethod || shouldUsePaymentMethodV1(method, checkoutState)) {
+    if (!ResolvedPaymentMethod) {
         return (
-            <PaymentMethodV1
-                isEmbedded={isEmbedded}
-                isUsingMultiShipping={isUsingMultiShipping}
-                method={method}
-                onUnhandledError={onUnhandledError}
-            />
+            <LazyContainer>
+                <PaymentMethodV1
+                    isEmbedded={isEmbedded}
+                    isUsingMultiShipping={isUsingMultiShipping}
+                    method={method}
+                    onUnhandledError={onUnhandledError}
+                />
+            </LazyContainer>
         );
     }
 
@@ -97,14 +87,16 @@ const PaymentMethodContainer: ComponentType<
 
     return (
         <PaymentFormProvider paymentForm={paymentForm}>
-            <ResolvedPaymentMethod
-                checkoutService={checkoutService}
-                checkoutState={checkoutState}
-                language={language}
-                method={method}
-                onUnhandledError={onUnhandledError}
-                paymentForm={paymentForm}
-            />
+            <Suspense>
+                <ResolvedPaymentMethod
+                    checkoutService={checkoutService}
+                    checkoutState={checkoutState}
+                    language={language}
+                    method={method}
+                    onUnhandledError={onUnhandledError}
+                    paymentForm={paymentForm}
+                />
+            </Suspense>
         </PaymentFormProvider>
     );
 };

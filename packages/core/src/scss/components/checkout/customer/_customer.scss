@@ -9,7 +9,7 @@
     @include grid-row;
 
     @include breakpoint("small") {
-        margin-bottom: spacing("single");
+        margin-bottom: spacing("half");
     }
 
     .customerEmail-floating--enabled {
@@ -50,6 +50,10 @@
     width: 100%;
 }
 
+.customer-login-link {
+    margin-bottom: #{spacing("half") + spacing("third")};
+}
+
 .stripeCustomerEmail-button {
     bottom: 3px;
     padding: $customerEmail-button-padding;
@@ -70,7 +74,7 @@
 //
 // -----------------------------------------------------------------------------
 .customerView {
-    align-items: top;
+    align-items: flex-start;
     display: flex;
 }
 
@@ -121,6 +125,10 @@ $buttonWidthMap: (
 .checkout-button-container {
     margin: spacing('double') 0 0;
 
+    p {
+        margin-bottom: #{spacing("half") + spacing("third")}
+    }
+
     .checkoutRemote {
         display: grid;
         grid-gap: $floating-form-field-spacing;
@@ -135,18 +143,14 @@ $buttonWidthMap: (
         }
     }
 
+    .checkout-buttons-auto-layout + .auto-vaulting-disclaimer {
+        margin-top: spacing("half");
+    }
+
     #applepayCheckoutButton button,
     #braintreepaypalcreditCheckoutButton,
     #braintreepaypalCheckoutButton {
         width: 100%;
-    }
-
-    .skeleton-container {
-        background-color: color("greys", "lightest");
-        border: none;
-        height: $wallet-button-height;
-        margin-bottom: 0;
-        padding: 0;
     }
 
     .gpay-button.short {
@@ -168,26 +172,26 @@ $buttonWidthMap: (
     }
 
     .checkoutRemote > div:first-child:nth-last-child(2),div:first-child:nth-last-child(2) ~ div {
-        grid-column: buttonWidth('half');
+        @include breakpoint("small") {
+            grid-column: buttonWidth('half');
+        }
     }
 
     .checkoutRemote > div:first-child:nth-last-child(3) {
-        grid-column: buttonWidth('single');
-
         @include breakpoint("small") {
             grid-column: buttonWidth('third');
         }
     }
     .checkoutRemote > div:first-child:nth-last-child(3) ~ div:nth-child(n + 2){
-        grid-column: buttonWidth('half');
-
         @include breakpoint("small") {
             grid-column: buttonWidth('third');
         }
     }
 
     .checkoutRemote > div:first-child:nth-last-child(4),div:first-child:nth-last-child(4) ~ div {
-        grid-column: buttonWidth('half');
+        @include breakpoint("small") {
+            grid-column: buttonWidth('half');
+        }
 
         @include breakpoint("medium") {
             grid-column: buttonWidth('quarter');
@@ -203,25 +207,23 @@ $buttonWidthMap: (
     }
 
     .checkoutRemote > div:first-child:nth-last-child(5) {
-        grid-column: buttonWidth('single');
-
         @include breakpoint("small") {
             grid-column: buttonWidth('half');
         }
     }
     .checkoutRemote > div:first-child:nth-last-child(5) ~ div:nth-child(2){
-        grid-column: buttonWidth('half');
+        @include breakpoint("small") {
+            grid-column: buttonWidth('half');
+        }
     }
     .checkoutRemote > div:first-child:nth-last-child(5) ~ div:nth-child(n+3){
-        grid-column: buttonWidth('half');
-
         @include breakpoint("small") {
             grid-column: buttonWidth('third');
         }
     }
 
     .checkoutRemote > div {
-        grid-column: buttonWidth('half');
+        grid-column: buttonWidth('single');
 
         @include breakpoint("small") {
             grid-column: buttonWidth('third');
@@ -234,7 +236,7 @@ $buttonWidthMap: (
     display: flex;
     height: spacing("half");
     justify-content: space-between;
-    margin-top: spacing('double');
+    margin-top: #{spacing('base') + spacing('base')};
     text-align: center;
     width: 100%;
 

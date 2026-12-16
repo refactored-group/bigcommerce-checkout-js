@@ -1,22 +1,23 @@
 import '@testing-library/jest-dom';
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
     createLanguageService,
-    PaymentInitializeOptions,
-    PaymentRequestOptions,
+    type PaymentInitializeOptions,
+    type PaymentRequestOptions,
 } from '@bigcommerce/checkout-sdk';
+import { createBlueSnapDirectAPMPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/bluesnap-direct';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
     CheckoutContext,
     PaymentFormContext,
-    PaymentFormService,
-    PaymentMethodProps,
-} from '@bigcommerce/checkout/payment-integration-api';
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { type PaymentMethodProps } from '@bigcommerce/checkout/payment-integration-api';
 import { getPaymentFormServiceMock } from '@bigcommerce/checkout/test-mocks';
 import { render } from '@bigcommerce/checkout/test-utils';
 
@@ -33,7 +34,7 @@ describe('BlueSnapDirectEcp payment method', () => {
         Promise<CheckoutSelectors>,
         [options: PaymentRequestOptions]
     >;
-    let checkoutState: CheckoutSelectors;
+    let checkoutState!: CheckoutSelectors;
     let props: PaymentMethodProps;
     let initialValues: { [key: string]: unknown };
     let BlueSnapDirectPayByBankTest: FunctionComponent;
@@ -77,6 +78,7 @@ describe('BlueSnapDirectEcp payment method', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: 'bluesnapdirect',
             methodId: 'pay_by_bank',
+            integrations: [createBlueSnapDirectAPMPaymentStrategy],
         });
     });
 

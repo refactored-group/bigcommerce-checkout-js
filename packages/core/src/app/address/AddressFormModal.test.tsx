@@ -1,18 +1,22 @@
 import '@testing-library/jest-dom';
-import { CheckoutService, createCheckoutService } from '@bigcommerce/checkout-sdk';
+import { type CheckoutService, createCheckoutService } from '@bigcommerce/checkout-sdk';
+import { faker } from '@faker-js/faker';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
 
-import { createLocaleContext, LocaleContext, LocaleContextType } from '@bigcommerce/checkout/locale';
-import { CheckoutProvider } from '@bigcommerce/checkout/payment-integration-api';
+import {
+    CheckoutProvider,
+    LocaleContext,
+    type LocaleContextType,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
 import { render, screen } from '@bigcommerce/checkout/test-utils';
 
 import { getCheckout } from '../checkout/checkouts.mock';
 import { getStoreConfig } from '../config/config.mock';
 
-import AddressFormModal, { AddressFormModalProps } from './AddressFormModal';
+import AddressFormModal, { type AddressFormModalProps } from './AddressFormModal';
 import { getFormFields } from './formField.mock';
-
 
 describe('AddressFormModal Component', () => {
     let checkoutService: CheckoutService;
@@ -20,12 +24,10 @@ describe('AddressFormModal Component', () => {
 
     const renderAddressFormModal = (props?: Partial<AddressFormModalProps>): void => {
         const defaultProps = {
-            countriesWithAutocomplete: ['AU'],
             isLoading: false,
             isOpen: true,
             getFields: jest.fn(getFormFields),
             onSaveAddress: jest.fn(),
-            countries: [],
         };
 
         render(
@@ -33,7 +35,7 @@ describe('AddressFormModal Component', () => {
                 <LocaleContext.Provider value={localeContext}>
                     <AddressFormModal {...defaultProps} {...props} />
                 </LocaleContext.Provider>
-            </CheckoutProvider>
+            </CheckoutProvider>,
         );
     };
 
@@ -78,14 +80,17 @@ describe('AddressFormModal Component', () => {
     it('shows validation errors when address form required fields are empty', async () => {
         renderAddressFormModal();
 
-        await userEvent.click(screen.getByText('Save Address'));
+        await userEvent.click(screen.getByText('Save address'));
 
         await new Promise((resolve) => process.nextTick(resolve));
 
         expect(screen.getByText('First Name is required')).toBeInTheDocument();
         expect(screen.getByText('Last Name is required')).toBeInTheDocument();
-        expect(screen.getByText('Address is required')).toBeInTheDocument();
-        expect(screen.getByText('Address is required')).toBeInTheDocument();
+
+        await userEvent.clear(screen.getByTestId('addressLine1Input-text'));
+        await userEvent.click(screen.getByText('Save address'));
+
+        expect(await screen.findByText('Address is required')).toBeInTheDocument();
     });
 
     it('successfully submits address form with required fields', async () => {
@@ -98,8 +103,9 @@ describe('AddressFormModal Component', () => {
         await userEvent.click(screen.getByTestId('lastNameInput-text'));
         await userEvent.keyboard('Doe');
         await userEvent.click(screen.getByTestId('addressLine1Input-text'));
+        await userEvent.clear(screen.getByTestId('addressLine1Input-text'));
         await userEvent.keyboard('MockedAddress');
-        await userEvent.click(screen.getByText('Save Address'));
+        await userEvent.click(screen.getByText('Save address'));
 
         await new Promise((resolve) => process.nextTick(resolve));
 
@@ -114,5 +120,36 @@ describe('AddressFormModal Component', () => {
                 address1: 'MockedAddress',
             }),
         );
+    });
+
+    it('does not show save address checkbox when shouldShowSaveAddress is false', () => {
+        renderAddressFormModal({ shouldShowSaveAddress: false });
+
+        expect(
+            screen.queryByLabelText('Save this address in my address book'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows save address checkbox when shouldShowSaveAddress is true', () => {
+        renderAddressFormModal({ shouldShowSaveAddress: true });
+
+        expect(screen.getByLabelText('Save this address in my address book')).toBeInTheDocument();
+    });
+
+    it('renders prefilled address form in the modal when selectedAddress is present', () => {
+        const address = JSON.parse(
+            JSON.stringify({
+                firstName: faker.person.firstName(),
+                lastName: faker.person.lastName(),
+                address1: faker.location.streetAddress(),
+            }),
+        );
+
+        renderAddressFormModal({ selectedAddress: address });
+
+        expect(screen.getByLabelText('First Name')).toHaveDisplayValue(address.firstName);
+        expect(screen.getByLabelText('Last Name')).toHaveDisplayValue(address.lastName);
+        expect(screen.getByLabelText('Address')).toHaveDisplayValue(address.address1);
+        expect(screen.getByLabelText('Apartment/Suite/Building (Optional)')).toHaveDisplayValue('');
     });
 });
