@@ -1,36 +1,40 @@
 import {
-    AccountInstrument,
-    CardInstrument,
-    CheckoutSelectors,
-    CustomerInitializeOptions,
-    CustomerRequestOptions,
-    Instrument,
-    PaymentInitializeOptions,
-    PaymentInstrument,
-    PaymentMethod,
-    PaymentRequestOptions,
+    type AccountInstrument,
+    type CardInstrument,
+    type CheckoutSelectors,
+    type CustomerInitializeOptions,
+    type CustomerRequestOptions,
+    type Instrument,
+    type PaymentInitializeOptions,
+    type PaymentInstrument,
+    type PaymentMethod,
+    type PaymentRequestOptions,
 } from '@bigcommerce/checkout-sdk';
-import classNames from 'classnames';
 import { find, noop } from 'lodash';
-import React, { Component, ReactNode } from 'react';
-import { ObjectSchema } from 'yup';
+import React, {
+    type ReactElement,
+    type ReactNode,
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
+import { type ObjectSchema } from 'yup';
 
-import { preventDefault } from '@bigcommerce/checkout/dom-utils';
 import {
     AccountInstrumentFieldset,
     assertIsCardInstrument,
     CardInstrumentFieldset,
     isBankAccountInstrument,
+    isCardInstrument,
     StoreInstrumentFieldset,
 } from '@bigcommerce/checkout/instrument-utils';
-import { TranslatedString } from '@bigcommerce/checkout/locale';
-import { PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+import { type PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
 import { LoadingOverlay } from '@bigcommerce/checkout/ui';
 
-export interface HostedWidgetComponentState {
-    isAddingNewCard: boolean;
-    selectedInstrumentId?: string;
-}
+import { EditButton } from './EditButton';
+import { PaymentDescriptor } from './PaymentDescriptor';
+import { PaymentWidget } from './PaymentWidget';
 
 export interface PaymentContextProps {
     disableSubmit(method: PaymentMethod, disabled?: boolean): void;
@@ -103,429 +107,405 @@ export interface HostedWidgetComponentProps extends WithCheckoutHostedWidgetPaym
     signInCustomer?(): void;
 }
 
-interface HostedWidgetPaymentMethodState {
-    isAddingNewCard: boolean;
-    selectedInstrumentId?: string;
-}
+const HostedWidgetPaymentComponent = ({
+    instruments,
+    hideWidget = false,
+    isInitializing = false,
+    isAccountInstrument,
+    isInstrumentFeatureAvailable: isInstrumentFeatureAvailableProp,
+    isLoadingInstruments,
+    shouldHideInstrumentExpiryDate = false,
+    shouldShow = true,
+    hideVerificationFields,
+    method,
+    storedCardValidationSchema,
+    isPaymentDataRequired,
+    setValidationSchema,
+    loadInstruments,
+    onUnhandledError = noop,
+    deinitializeCustomer,
+    deinitializePayment,
+    setSubmit,
+    initializeCustomer,
+    initializePayment,
+    signInCustomer,
+    isSignedIn,
+    isSignInRequired,
+    isInstrumentCardNumberRequired,
+    validateInstrument,
+    containerId,
+    hideContentWhenSignedOut = false,
+    renderCustomPaymentForm,
+    additionalContainerClassName,
+    shouldRenderCustomInstrument = false,
+    paymentDescriptor,
+    shouldShowDescriptor,
+    shouldShowEditButton,
+    buttonId,
+    setFieldValue,
+}: HostedWidgetComponentProps & PaymentContextProps): ReactElement => {
+    const [isAddingNewCard, setIsAddingNewCard] = useState(false);
+    const [selectedInstrumentId, setSelectedInstrumentId] = useState<string | undefined>(undefined);
+    const instrumentsRef = useRef<PaymentInstrument[]>(instruments);
+    const instrumentsLength = useRef(instruments.length);
+    const isPaymentDataRequiredRef = useRef(isPaymentDataRequired);
+    const selectedInstrumentIdRef = useRef(selectedInstrumentId);
+    const isAddingNewCardRef = useRef(isAddingNewCard);
 
-class HostedWidgetPaymentComponent extends Component<
-    HostedWidgetComponentProps & PaymentContextProps
-> {
-    state: HostedWidgetPaymentMethodState = {
-        isAddingNewCard: false,
-    };
+    useEffect(() => {
+        instrumentsRef.current = instruments;
+    }, [instruments]);
 
-    async componentDidMount(): Promise<void> {
-        const {
-            isInstrumentFeatureAvailable: isInstrumentFeatureAvailableProp,
-            loadInstruments,
-            method,
-            onUnhandledError = noop,
-            setValidationSchema,
-        } = this.props;
-
-        setValidationSchema(method, this.getValidationSchema());
-
-        try {
-            if (isInstrumentFeatureAvailableProp) {
-                await loadInstruments();
-            }
-
-            await this.initializeMethod();
-        } catch (error) {
-            onUnhandledError(error);
-        }
-    }
-
-    async componentDidUpdate(
-        prevProps: Readonly<
-            HostedWidgetComponentProps & WithCheckoutHostedWidgetPaymentMethodProps
-        >,
-        prevState: Readonly<HostedWidgetPaymentMethodState>,
-    ): Promise<void> {
-        const {
-            deinitializePayment,
-            instruments,
-            method,
-            onUnhandledError = noop,
-            setValidationSchema,
-            isPaymentDataRequired,
-        } = this.props;
-
-        const { selectedInstrumentId } = this.state;
-
-        setValidationSchema(method, this.getValidationSchema());
-
-        if (
-            selectedInstrumentId !== prevState.selectedInstrumentId ||
-            (prevProps.instruments.length > 0 && instruments.length === 0) ||
-            prevProps.isPaymentDataRequired !== isPaymentDataRequired
-        ) {
-            try {
-                await deinitializePayment({
-                    gatewayId: method.gateway,
-                    methodId: method.id,
-                });
-                await this.initializeMethod();
-            } catch (error) {
-                onUnhandledError(error);
-            }
-        }
-    }
-
-    async componentWillUnmount(): Promise<void> {
-        const {
-            deinitializeCustomer = noop,
-            deinitializePayment,
-            method,
-            onUnhandledError = noop,
-            setSubmit,
-            setValidationSchema,
-        } = this.props;
-
-        setValidationSchema(method, null);
-        setSubmit(method, null);
-
-        try {
-            await deinitializePayment({
-                gatewayId: method.gateway,
-                methodId: method.id,
-            });
-
-            // eslint-disable-next-line @typescript-eslint/await-thenable
-            await deinitializeCustomer({
-                methodId: method.id,
-            });
-        } catch (error) {
-            onUnhandledError(error);
-        }
-    }
-
-    render(): ReactNode {
-        const {
-            instruments,
-            hideWidget = false,
-            isInitializing = false,
-            isAccountInstrument,
-            isInstrumentFeatureAvailable: isInstrumentFeatureAvailableProp,
-            isLoadingInstruments,
-            shouldHideInstrumentExpiryDate = false,
-            shouldShow = true,
-        } = this.props;
-
-        const { isAddingNewCard, selectedInstrumentId = this.getDefaultInstrumentId() } =
-            this.state;
-
-        if (!shouldShow) {
-            return null;
+    const getDefaultInstrumentId = useCallback((): string | undefined => {
+        if (isAddingNewCard) {
+            return undefined;
         }
 
-        const selectedInstrument =
-            instruments.find((instrument) => instrument.bigpayToken === selectedInstrumentId) ||
-            instruments[0];
+        const defaultInstrument =
+            instrumentsRef.current.find((instrument) => instrument.defaultInstrument) ||
+            instrumentsRef.current[0];
 
-        const shouldShowInstrumentFieldset =
-            isInstrumentFeatureAvailableProp && instruments.length > 0;
-        const shouldShowCreditCardFieldset = !shouldShowInstrumentFieldset || isAddingNewCard;
-        const isLoading = (isInitializing || isLoadingInstruments) && !hideWidget;
+        return defaultInstrument ? defaultInstrument.bigpayToken : undefined;
+    }, [isAddingNewCard]);
 
-        const selectedAccountInstrument = this.getSelectedBankAccountInstrument(
-            isAddingNewCard,
-            selectedInstrument,
-        );
-        const shouldShowAccountInstrument =
-            instruments[0] && isBankAccountInstrument(instruments[0]);
+    const getSelectedInstrument = useCallback((): PaymentInstrument | undefined => {
+        const currentSelectedId = selectedInstrumentId || getDefaultInstrumentId();
 
-        return (
-            <LoadingOverlay hideContentWhenLoading isLoading={isLoading}>
-                <div className="paymentMethod--hosted">
-                    {shouldShowAccountInstrument && shouldShowInstrumentFieldset && (
-                        <AccountInstrumentFieldset
-                            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-                            instruments={instruments as AccountInstrument[]}
-                            onSelectInstrument={this.handleSelectInstrument}
-                            onUseNewInstrument={this.handleUseNewCard}
-                            selectedInstrument={selectedAccountInstrument}
-                        />
-                    )}
+        return find(instrumentsRef.current, { bigpayToken: currentSelectedId });
+    }, [selectedInstrumentId, getDefaultInstrumentId]);
 
-                    {!shouldShowAccountInstrument && shouldShowInstrumentFieldset && (
-                        <CardInstrumentFieldset
-                            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-                            instruments={instruments as CardInstrument[]}
-                            onDeleteInstrument={this.handleDeleteInstrument}
-                            onSelectInstrument={this.handleSelectInstrument}
-                            onUseNewInstrument={this.handleUseNewCard}
-                            selectedInstrumentId={selectedInstrumentId}
-                            shouldHideExpiryDate={shouldHideInstrumentExpiryDate}
-                            validateInstrument={this.getValidateInstrument()}
-                        />
-                    )}
-
-                    {this.renderPaymentDescriptorIfAvailable()}
-
-                    {this.renderContainer(shouldShowCreditCardFieldset)}
-
-                    {isInstrumentFeatureAvailableProp && (
-                        <StoreInstrumentFieldset
-                            instrumentId={selectedInstrumentId}
-                            instruments={instruments}
-                            isAccountInstrument={isAccountInstrument || shouldShowAccountInstrument}
-                        />
-                    )}
-
-                    {this.renderEditButtonIfAvailable()}
-                </div>
-            </LoadingOverlay>
-        );
-    }
-
-    getValidateInstrument(): ReactNode {
-        const {
-            hideVerificationFields,
-            instruments,
-            method,
-            isInstrumentCardNumberRequired: isInstrumentCardNumberRequiredProp,
-            validateInstrument,
-        } = this.props;
-
-        const { selectedInstrumentId = this.getDefaultInstrumentId() } = this.state;
-        const selectedInstrument = find(instruments, {
-            bigpayToken: selectedInstrumentId,
-        });
-
-        if (selectedInstrument) {
-            assertIsCardInstrument(selectedInstrument);
-
-            const shouldShowNumberField = isInstrumentCardNumberRequiredProp(
-                selectedInstrument,
-                method,
-            );
-
-            if (hideVerificationFields) {
-                return;
-            }
-
-            if (validateInstrument) {
-                return validateInstrument(shouldShowNumberField, selectedInstrument);
-            }
-        }
-    }
-
-    renderContainer(shouldShowCreditCardFieldset: any): ReactNode {
-        const {
-            containerId,
-            hideContentWhenSignedOut = false,
-            hideWidget,
-            isSignInRequired = false,
-            isSignedIn,
-            method,
-            additionalContainerClassName,
-            shouldRenderCustomInstrument = false,
-            renderCustomPaymentForm,
-        } = this.props;
-
-        return (
-            <div
-                className={classNames(
-                    'widget',
-                    `widget--${method.id}`,
-                    'payment-widget',
-                    shouldRenderCustomInstrument ? '' : additionalContainerClassName,
-                )}
-                id={containerId}
-                style={{
-                    display:
-                        (hideContentWhenSignedOut && isSignInRequired && !isSignedIn) ||
-                        !shouldShowCreditCardFieldset ||
-                        hideWidget
-                            ? 'none'
-                            : undefined,
-                }}
-                tabIndex={-1}
-            >
-                {shouldRenderCustomInstrument &&
-                    renderCustomPaymentForm &&
-                    renderCustomPaymentForm()}
-            </div>
-        );
-    }
-
-    private getValidationSchema(): ObjectSchema | null {
-        const {
-            isInstrumentFeatureAvailable: isInstrumentFeatureAvailableProp,
-            isPaymentDataRequired,
-            storedCardValidationSchema,
-        } = this.props;
-
+    const getValidationSchema = useCallback((): ObjectSchema | null => {
         if (!isPaymentDataRequired) {
             return null;
         }
 
-        const selectedInstrument = this.getSelectedInstrument();
+        const currentSelectedInstrument = getSelectedInstrument();
 
-        if (isInstrumentFeatureAvailableProp && selectedInstrument) {
+        if (isInstrumentFeatureAvailableProp && currentSelectedInstrument) {
             return storedCardValidationSchema || null;
         }
 
         return null;
-    }
+    }, [
+        getSelectedInstrument,
+        isInstrumentFeatureAvailableProp,
+        isPaymentDataRequired,
+        storedCardValidationSchema,
+    ]);
 
-    private getSelectedInstrument(): PaymentInstrument | undefined {
-        const { instruments } = this.props;
-        const { selectedInstrumentId = this.getDefaultInstrumentId() } = this.state;
+    const getSelectedBankAccountInstrument = useCallback(
+        (
+            addingNew: boolean,
+            currentSelectedInstrument: PaymentInstrument,
+        ): AccountInstrument | undefined => {
+            return !addingNew && isBankAccountInstrument(currentSelectedInstrument)
+                ? currentSelectedInstrument
+                : undefined;
+        },
+        [],
+    );
 
-        return find(instruments, { bigpayToken: selectedInstrumentId });
-    }
-
-    private handleDeleteInstrument: (id: string) => void = (id) => {
-        const { instruments, setFieldValue } = this.props;
-        const { selectedInstrumentId } = this.state;
-
-        if (instruments.length === 0) {
-            this.setState({
-                isAddingNewCard: true,
-                selectedInstrumentId: undefined,
-            });
-
-            setFieldValue('instrumentId', '');
-        } else if (selectedInstrumentId === id) {
-            this.setState({
-                selectedInstrumentId: this.getDefaultInstrumentId(),
-            });
-
-            setFieldValue('instrumentId', this.getDefaultInstrumentId());
-        }
-    };
-
-    private getSelectedBankAccountInstrument(
-        isAddingNewCard: boolean,
-        selectedInstrument: PaymentInstrument,
-    ): AccountInstrument | undefined {
-        return !isAddingNewCard && isBankAccountInstrument(selectedInstrument)
-            ? selectedInstrument
-            : undefined;
-    }
-
-    private renderEditButtonIfAvailable() {
-        const { shouldShowEditButton, buttonId } = this.props;
-        const translatedString = <TranslatedString id="remote.select_different_card_action" />;
-
-        if (shouldShowEditButton) {
-            return (
-                <p>
-                    {
-                        // eslint-disable-next-line jsx-a11y/anchor-is-valid, jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
-                        <a
-                            className={classNames('stepHeader', 'widget-link-amazonpay')}
-                            id={buttonId}
-                            onClick={preventDefault()}
-                        >
-                            {translatedString}
-                        </a>
-                    }
-                </p>
+    const handleDeleteInstrument = useCallback(
+        (id: string): void => {
+            const remainingInstruments = instruments.filter(
+                (instrument) => instrument.bigpayToken !== id,
             );
+
+            if (remainingInstruments.length === 0) {
+                setIsAddingNewCard(true);
+                setSelectedInstrumentId(undefined);
+                setFieldValue('instrumentId', '');
+
+                return;
+            }
+
+            if (isAddingNewCard) {
+                return;
+            }
+
+            const currentSelectedId =
+                selectedInstrumentId ||
+                (instruments.find((instrument) => instrument.defaultInstrument) || instruments[0])
+                    ?.bigpayToken;
+
+            if (currentSelectedId === id) {
+                const nextInstrument =
+                    remainingInstruments.find((instrument) => instrument.defaultInstrument) ||
+                    remainingInstruments[0];
+
+                setSelectedInstrumentId(nextInstrument.bigpayToken);
+                setFieldValue('instrumentId', nextInstrument.bigpayToken);
+            }
+        },
+        [instruments, isAddingNewCard, selectedInstrumentId],
+    );
+
+    const handleUseNewCard = useCallback(async () => {
+        setIsAddingNewCard(true);
+        setSelectedInstrumentId(undefined);
+
+        isAddingNewCardRef.current = true;
+        selectedInstrumentIdRef.current = undefined;
+
+        if (deinitializePayment) {
+            await deinitializePayment({
+                gatewayId: method.gateway,
+                methodId: method.id,
+            });
         }
-    }
 
-    private renderPaymentDescriptorIfAvailable() {
-        const { shouldShowDescriptor, paymentDescriptor } = this.props;
-
-        if (shouldShowDescriptor && paymentDescriptor) {
-            return <div className="payment-descriptor">{paymentDescriptor}</div>;
+        if (initializePayment) {
+            await initializePayment({
+                gatewayId: method.gateway,
+                methodId: method.id,
+            });
         }
-    }
+    }, [method, deinitializePayment, initializePayment]);
 
-    private async initializeMethod(): Promise<CheckoutSelectors | void> {
-        const {
-            isPaymentDataRequired,
-            isSignedIn,
-            isSignInRequired,
-            initializeCustomer = noop,
-            initializePayment = noop,
-            instruments,
-            method,
-            setSubmit,
-            signInCustomer = noop,
-        } = this.props;
+    const handleSelectInstrument = useCallback((id: string) => {
+        setIsAddingNewCard(false);
+        setSelectedInstrumentId(id);
+    }, []);
 
-        const { selectedInstrumentId = this.getDefaultInstrumentId(), isAddingNewCard } =
-            this.state;
+    const getValidateInstrument = useCallback((): ReactNode | undefined => {
+        const currentSelectedId = selectedInstrumentId || getDefaultInstrumentId();
+        const currentSelectedInstrument = find(instruments, { bigpayToken: currentSelectedId });
 
-        let selectedInstrument;
+        if (currentSelectedInstrument) {
+            assertIsCardInstrument(currentSelectedInstrument);
+
+            const shouldShowNumberField = isInstrumentCardNumberRequired(
+                currentSelectedInstrument,
+                method,
+            );
+
+            if (hideVerificationFields) {
+                return undefined;
+            }
+
+            if (validateInstrument) {
+                return validateInstrument(shouldShowNumberField, currentSelectedInstrument);
+            }
+        }
+
+        return undefined;
+    }, [
+        selectedInstrumentId,
+        getDefaultInstrumentId,
+        instruments,
+        method,
+        hideVerificationFields,
+        validateInstrument,
+    ]);
+
+    const initializeMethod = async (): Promise<CheckoutSelectors | void> => {
+        const currentInstruments = instrumentsRef.current;
 
         if (!isPaymentDataRequired) {
             setSubmit(method, null);
 
-            return Promise.resolve();
+            return;
         }
 
         if (isSignInRequired && !isSignedIn) {
-            setSubmit(method, signInCustomer);
+            setSubmit(method, signInCustomer || null);
 
-            return initializeCustomer({
-                methodId: method.id,
-            });
+            if (initializeCustomer) {
+                return initializeCustomer({ methodId: method.id });
+            }
+
+            return;
         }
 
         setSubmit(method, null);
 
+        let selectedCardInstrument: CardInstrument | undefined;
+
         if (!isAddingNewCard) {
-            selectedInstrument =
-                instruments.find((instrument) => instrument.bigpayToken === selectedInstrumentId) ||
-                instruments[0];
+            const currentSelectedInstrumentId = selectedInstrumentId || getDefaultInstrumentId();
+            const maybeInstrument =
+                currentInstruments.find(
+                    (instrument) => instrument.bigpayToken === currentSelectedInstrumentId,
+                ) || currentInstruments[0];
+
+            if (maybeInstrument && isCardInstrument(maybeInstrument)) {
+                selectedCardInstrument = maybeInstrument;
+            }
         }
 
-        return initializePayment(
-            {
-                gatewayId: method.gateway,
-                methodId: method.id,
-            },
-            selectedInstrument,
-        );
-    }
+        if (initializePayment) {
+            return initializePayment(
+                { gatewayId: method.gateway, methodId: method.id },
+                selectedCardInstrument,
+            );
+        }
+    };
 
-    private getDefaultInstrumentId(): string | undefined {
-        const { isAddingNewCard } = this.state;
+    // Below values are for lower level components
+    const effectiveSelectedInstrumentId = selectedInstrumentId || getDefaultInstrumentId();
+    const selectedInstrument = effectiveSelectedInstrumentId
+        ? instruments.find((i) => i.bigpayToken === effectiveSelectedInstrumentId) || instruments[0]
+        : instruments[0];
+    const cardInstruments: CardInstrument[] = instruments.filter(
+        (i): i is CardInstrument => !isBankAccountInstrument(i),
+    );
+    const accountInstruments: AccountInstrument[] = instruments.filter(
+        (i): i is AccountInstrument => isBankAccountInstrument(i),
+    );
+    const shouldShowInstrumentFieldset = isInstrumentFeatureAvailableProp && instruments.length > 0;
+    const shouldShowCreditCardFieldset = !shouldShowInstrumentFieldset || isAddingNewCard;
+    const isLoading = (isInitializing || isLoadingInstruments) && !hideWidget;
+    const selectedAccountInstrument = selectedInstrument
+        ? getSelectedBankAccountInstrument(isAddingNewCard, selectedInstrument)
+        : undefined;
+    const shouldShowAccountInstrument = instruments[0] && isBankAccountInstrument(instruments[0]);
 
-        if (isAddingNewCard) {
+    useEffect(() => {
+        const init = async () => {
+            setValidationSchema(method, getValidationSchema());
+
+            try {
+                if (isInstrumentFeatureAvailableProp) {
+                    await loadInstruments?.();
+                }
+
+                await initializeMethod();
+            } catch (error: unknown) {
+                if (error instanceof Error) {
+                    onUnhandledError(error);
+                }
+            }
+        };
+
+        void init();
+
+        return () => {
+            const deInit = async () => {
+                setValidationSchema(method, null);
+                setSubmit(method, null);
+
+                try {
+                    if (deinitializePayment) {
+                        await deinitializePayment({
+                            gatewayId: method.gateway,
+                            methodId: method.id,
+                        });
+                    }
+
+                    if (deinitializeCustomer) {
+                        await deinitializeCustomer({ methodId: method.id });
+                    }
+                } catch (error: unknown) {
+                    if (error instanceof Error) {
+                        onUnhandledError(error);
+                    }
+                }
+            };
+
+            void deInit();
+        };
+    }, []);
+
+    const isInitialRenderRef = useRef(true);
+
+    useEffect(() => {
+        if (isInitialRenderRef.current) {
+            isInitialRenderRef.current = false;
+
             return;
         }
 
-        const { instruments } = this.props;
-        const defaultInstrument =
-            instruments.find((instrument) => instrument.defaultInstrument) || instruments[0];
+        setValidationSchema(method, getValidationSchema());
 
-        return defaultInstrument && defaultInstrument.bigpayToken;
+        const reInit = async () => {
+            try {
+                if (deinitializePayment) {
+                    await deinitializePayment({
+                        gatewayId: method.gateway,
+                        methodId: method.id,
+                    });
+                }
+
+                await initializeMethod();
+            } catch (error: unknown) {
+                if (error instanceof Error) {
+                    onUnhandledError(error);
+                }
+            }
+        };
+
+        if (
+            selectedInstrumentIdRef.current !== selectedInstrumentId ||
+            (!isAddingNewCard && instrumentsLength.current > 0 && instruments.length === 0) ||
+            isPaymentDataRequiredRef.current !== isPaymentDataRequired ||
+            isAddingNewCardRef.current !== isAddingNewCard
+        ) {
+            selectedInstrumentIdRef.current = selectedInstrumentId;
+            instrumentsLength.current = instruments.length;
+            isPaymentDataRequiredRef.current = isPaymentDataRequired;
+            isAddingNewCardRef.current = isAddingNewCard;
+
+            void reInit();
+        }
+    }, [selectedInstrumentId, instruments, isPaymentDataRequired, isAddingNewCard]);
+
+    if (!shouldShow) {
+        return <div style={{ display: 'none' }} />;
     }
 
-    private handleUseNewCard: () => void = async () => {
-        const { deinitializePayment, initializePayment = noop, method } = this.props;
+    return (
+        <LoadingOverlay hideContentWhenLoading isLoading={isLoading}>
+            <div className="paymentMethod--hosted">
+                {shouldShowAccountInstrument && shouldShowInstrumentFieldset && (
+                    <AccountInstrumentFieldset
+                        instruments={accountInstruments}
+                        onSelectInstrument={handleSelectInstrument}
+                        onUseNewInstrument={handleUseNewCard}
+                        selectedInstrument={selectedAccountInstrument}
+                    />
+                )}
+                {!shouldShowAccountInstrument && shouldShowInstrumentFieldset && (
+                    <CardInstrumentFieldset
+                        instruments={cardInstruments}
+                        onDeleteInstrument={handleDeleteInstrument}
+                        onSelectInstrument={handleSelectInstrument}
+                        onUseNewInstrument={handleUseNewCard}
+                        selectedInstrumentId={effectiveSelectedInstrumentId}
+                        shouldHideExpiryDate={shouldHideInstrumentExpiryDate}
+                        validateInstrument={getValidateInstrument()}
+                    />
+                )}
 
-        this.setState({
-            isAddingNewCard: true,
-            selectedInstrumentId: undefined,
-        });
+                <PaymentDescriptor
+                    paymentDescriptor={paymentDescriptor}
+                    shouldShowDescriptor={shouldShowDescriptor}
+                />
 
-        await deinitializePayment({
-            gatewayId: method.gateway,
-            methodId: method.id,
-        });
+                <PaymentWidget
+                    additionalContainerClassName={additionalContainerClassName}
+                    containerId={containerId}
+                    hideContentWhenSignedOut={hideContentWhenSignedOut}
+                    hideWidget={hideWidget}
+                    isSignInRequired={isSignInRequired}
+                    isSignedIn={isSignedIn}
+                    method={method}
+                    renderCustomPaymentForm={renderCustomPaymentForm}
+                    shouldRenderCustomInstrument={shouldRenderCustomInstrument}
+                    shouldShowCreditCardFieldset={shouldShowCreditCardFieldset}
+                />
 
-        // eslint-disable-next-line @typescript-eslint/await-thenable
-        await initializePayment({
-            gatewayId: method.gateway,
-            methodId: method.id,
-        });
-    };
+                {isInstrumentFeatureAvailableProp && (
+                    <StoreInstrumentFieldset
+                        instrumentId={effectiveSelectedInstrumentId}
+                        instruments={instruments}
+                        isAccountInstrument={isAccountInstrument || shouldShowAccountInstrument}
+                    />
+                )}
 
-    private handleSelectInstrument: (id: string) => void = (id) => {
-        this.setState({
-            isAddingNewCard: false,
-            selectedInstrumentId: id,
-        });
-    };
-}
+                <EditButton buttonId={buttonId} shouldShowEditButton={shouldShowEditButton} />
+            </div>
+        </LoadingOverlay>
+    );
+};
 
 export default HostedWidgetPaymentComponent;

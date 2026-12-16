@@ -1,30 +1,38 @@
-import { Checkout, ShopperCurrency, StoreCurrency } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent } from 'react';
+import { type Checkout, type ShopperCurrency, type StoreCurrency } from '@bigcommerce/checkout-sdk';
+import React, { type FunctionComponent } from 'react';
 
 import { withCheckout } from '../checkout';
-import { isBuyNowCart } from '../common/utility';
 import OrderSummary from '../order/OrderSummary';
 
-import EditLink from './EditLink';
+import { CartHeaderLink } from './CartHeaderLink';
 import mapToCartSummaryProps from './mapToCartSummaryProps';
-import { RedeemableProps } from './Redeemable';
 import withRedeemable from './withRedeemable';
 
-export type WithCheckoutCartSummaryProps = {
+export interface WithCheckoutCartSummaryProps {
     checkout: Checkout;
     cartUrl: string;
     storeCurrency: StoreCurrency;
     shopperCurrency: ShopperCurrency;
     storeCreditAmount?: number;
-} & RedeemableProps;
+    isBuyNowCart: boolean;
+}
 
-const CartSummary: FunctionComponent<WithCheckoutCartSummaryProps> = ({ cartUrl, ...props }) => {
-    const headerLink = isBuyNowCart() ? null : <EditLink url={cartUrl} />;
-
+const CartSummary: FunctionComponent<
+    WithCheckoutCartSummaryProps & {
+        isMultiShippingMode: boolean;
+    }
+> = ({ cartUrl, isMultiShippingMode, isBuyNowCart, ...props }) => {
     return withRedeemable(OrderSummary)({
         ...props,
         cartUrl,
-        headerLink,
+        isBuyNowCart,
+        headerLink: (
+            <CartHeaderLink
+                cartUrl={cartUrl}
+                isBuyNowCart={isBuyNowCart}
+                isMultiShippingMode={isMultiShippingMode}
+            />
+        ),
     });
 };
 

@@ -1,8 +1,8 @@
-import React, { FunctionComponent, memo } from 'react';
+import React, { type FunctionComponent, memo } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
 
-import { PrimaryHeader } from '../ui/header';
+import { PrimaryHeader } from './PrimaryHeader';
 
 export interface HeaderProps {
     name?: string;

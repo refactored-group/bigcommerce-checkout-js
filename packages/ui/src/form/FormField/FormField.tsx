@@ -1,6 +1,6 @@
-import { FieldProps } from 'formik';
+import { type FieldConfig, type FieldProps } from 'formik';
 import { kebabCase } from 'lodash';
-import React, { FunctionComponent, memo, ReactNode, useCallback } from 'react';
+import React, { type FunctionComponent, memo, type ReactNode, useCallback } from 'react';
 
 import { BasicFormField } from '../BasicFormField';
 import { FormFieldError } from '../FormFieldError';
@@ -13,6 +13,8 @@ export interface FormFieldProps {
     labelContent?: ReactNode;
     footer?: ReactNode;
     id?: string;
+    isFloatingLabelEnabled?: boolean;
+    validate?: FieldConfig['validate'];
     input(field: FieldProps<string>): ReactNode;
     onChange?(value: string): void;
 }
@@ -26,19 +28,33 @@ const FormField: FunctionComponent<FormFieldProps> = ({
     input,
     name,
     id,
+    isFloatingLabelEnabled,
+    validate,
 }) => {
+    let labelClassName = 'body-medium';
+
+    if (isFloatingLabelEnabled) {
+        labelClassName = 'floating-form-field-label';
+    }
+
     const renderField = useCallback(
         (props: FieldProps<string>) => (
             <>
-                {Boolean(label) && (typeof label === 'function' ? label(name) : label)}
+                {isFloatingLabelEnabled && input(props)}
 
-                {Boolean(labelContent && !label) && (
-                    <Label htmlFor={name} id={`${id ?? name}-label`}>
+                {label != null && (typeof label === 'function' ? label(name) : label)}
+                {labelContent != null && label == null && (
+                    <Label
+                        additionalClassName={labelClassName}
+                        htmlFor={name}
+                        id={`${id ?? name}-label`}
+                        isFloatingLabelEnabled={isFloatingLabelEnabled}
+                    >
                         {labelContent}
                     </Label>
                 )}
 
-                {input(props)}
+                {!isFloatingLabelEnabled && input(props)}
 
                 <FormFieldError
                     errorId={`${id ?? name}-field-error-message`}
@@ -49,7 +65,7 @@ const FormField: FunctionComponent<FormFieldProps> = ({
                 {footer}
             </>
         ),
-        [label, labelContent, id, input, name, footer],
+        [isFloatingLabelEnabled, input, label, name, labelContent, labelClassName, id, footer],
     );
 
     return (
@@ -58,6 +74,7 @@ const FormField: FunctionComponent<FormFieldProps> = ({
             name={name}
             onChange={onChange}
             render={renderField}
+            validate={validate}
         />
     );
 };

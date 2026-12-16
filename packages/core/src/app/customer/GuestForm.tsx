@@ -1,25 +1,40 @@
 import classNames from 'classnames';
-import { FieldProps, FormikProps, withFormik } from 'formik';
-import React, { FunctionComponent, memo, ReactNode, useCallback } from 'react';
+import { type FieldProps, type FormikProps, withFormik } from 'formik';
+import React, { type FunctionComponent, memo, type ReactNode, useCallback, useEffect } from 'react';
 import { object, string } from 'yup';
 
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import { useCheckout, useThemeContext } from '@bigcommerce/checkout/contexts';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
 import { PayPalFastlaneWatermark } from '@bigcommerce/checkout/paypal-fastlane-integration';
+import {
+    BasicFormField,
+    Button,
+    ButtonVariant,
+    Fieldset,
+    Form,
+    Legend,
+} from '@bigcommerce/checkout/ui';
 
 import { getPrivacyPolicyValidationSchema, PrivacyPolicyField } from '../privacyPolicy';
-import { Button, ButtonVariant } from '../ui/button';
-import { BasicFormField, Fieldset, Form, Legend } from '../ui/form';
 
+import { attemptStorefrontLoginRedirect } from './attemptStorefrontLoginRedirect';
 import EmailField from './EmailField';
 import SubscribeField from './SubscribeField';
 import { SubscribeSessionStorage } from './SubscribeSessionStorage';
 
-function getShouldSubscribeValue(requiresMarketingConsent: boolean, defaultShouldSubscribe: boolean) {
+function getShouldSubscribeValue(
+    requiresMarketingConsent: boolean,
+    defaultShouldSubscribe: boolean,
+) {
     if (SubscribeSessionStorage.getSubscribeStatus()) {
         return true;
     }
 
-    return requiresMarketingConsent ? false : defaultShouldSubscribe
+    return requiresMarketingConsent ? false : defaultShouldSubscribe;
 }
 
 export interface GuestFormProps {
@@ -50,6 +65,7 @@ const GuestForm: FunctionComponent<
     canSubscribe,
     checkoutButtons,
     continueAsGuestButtonLabelId,
+    defaultShouldSubscribe,
     isLoading,
     onChangeEmail,
     onShowLogin,
@@ -58,13 +74,36 @@ const GuestForm: FunctionComponent<
     isExpressPrivacyPolicy,
     isFloatingLabelEnabled,
     shouldShowEmailWatermark,
+    setFieldValue,
 }) => {
+    const { selectedState: config } = useCheckout(({ data }) => data.getConfig());
+    const { enhancedThemeV1 } = useThemeContext();
+
     const renderField = useCallback(
         (fieldProps: FieldProps<boolean>) => (
             <SubscribeField {...fieldProps} requiresMarketingConsent={requiresMarketingConsent} />
         ),
         [requiresMarketingConsent],
     );
+
+    useEffect(() => {
+        void setFieldValue(
+            'shouldSubscribe',
+            getShouldSubscribeValue(requiresMarketingConsent, defaultShouldSubscribe),
+        );
+    }, [requiresMarketingConsent, defaultShouldSubscribe]);
+
+    if (!config) {
+        return null;
+    }
+
+    const handleLogin: () => void = () => {
+        if (attemptStorefrontLoginRedirect(config)) {
+            return;
+        }
+
+        return onShowLogin();
+    };
 
     return (
         <Form
@@ -81,12 +120,22 @@ const GuestForm: FunctionComponent<
             >
                 <div className="customerEmail-container">
                     <div className="customerEmail-body">
-                        <EmailField isFloatingLabelEnabled={isFloatingLabelEnabled} onChange={onChangeEmail}/>
+                        <EmailField
+                            isFloatingLabelEnabled={isFloatingLabelEnabled}
+                            onChange={onChangeEmail}
+                        />
 
                         {shouldShowEmailWatermark && <PayPalFastlaneWatermark />}
 
                         {(canSubscribe || requiresMarketingConsent) && (
                             <BasicFormField name="shouldSubscribe" render={renderField} />
+                        )}
+
+                        {enhancedThemeV1 && privacyPolicyUrl && (
+                            <PrivacyPolicyField
+                                isExpressPrivacyPolicy={isExpressPrivacyPolicy}
+                                url={privacyPolicyUrl}
+                            />
                         )}
                     </div>
 
@@ -96,7 +145,9 @@ const GuestForm: FunctionComponent<
                         })}
                     >
                         <Button
-                            className="customerEmail-button"
+                            className={classNames('body-bold', {
+                                'customerEmail-button': !enhancedThemeV1,
+                            })}
                             id="checkout-customer-continue"
                             isLoading={isLoading}
                             testId="customer-continue-as-guest-button"
@@ -108,17 +159,20 @@ const GuestForm: FunctionComponent<
                     </div>
                 </div>
 
-                {privacyPolicyUrl && (
-                    <PrivacyPolicyField isExpressPrivacyPolicy={isExpressPrivacyPolicy} url={privacyPolicyUrl} />
+                {!enhancedThemeV1 && privacyPolicyUrl && (
+                    <PrivacyPolicyField
+                        isExpressPrivacyPolicy={isExpressPrivacyPolicy}
+                        url={privacyPolicyUrl}
+                    />
                 )}
 
-                {!isLoading && (
-                    <p>
+                {!enhancedThemeV1 && !isLoading && (
+                    <p className="customer-login-link">
                         <TranslatedString id="customer.login_text" />{' '}
                         <a
                             data-test="customer-continue-button"
                             id="checkout-customer-login"
-                            onClick={onShowLogin}
+                            onClick={handleLogin}
                             role="button"
                             tabIndex={0}
                         >
@@ -141,13 +195,20 @@ export default withLanguage(
             requiresMarketingConsent,
         }) => ({
             email,
-            shouldSubscribe: getShouldSubscribeValue(requiresMarketingConsent, defaultShouldSubscribe),
+            shouldSubscribe: getShouldSubscribeValue(
+                requiresMarketingConsent,
+                defaultShouldSubscribe,
+            ),
             privacyPolicy: false,
         }),
         handleSubmit: (values, { props: { onContinueAsGuest } }) => {
             onContinueAsGuest(values);
         },
-        validationSchema: ({ language, privacyPolicyUrl, isExpressPrivacyPolicy }: GuestFormProps & WithLanguageProps) => {
+        validationSchema: ({
+            language,
+            privacyPolicyUrl,
+            isExpressPrivacyPolicy,
+        }: GuestFormProps & WithLanguageProps) => {
             const email = string()
                 .email(language.translate('customer.email_invalid_error'))
                 .max(256)

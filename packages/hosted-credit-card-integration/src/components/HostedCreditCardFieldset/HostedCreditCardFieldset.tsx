@@ -1,5 +1,5 @@
 import classNames from 'classnames';
-import React, { FunctionComponent, ReactNode } from 'react';
+import React, { type FunctionComponent, type ReactNode } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
 import { Fieldset, Legend } from '@bigcommerce/checkout/ui';
@@ -29,6 +29,7 @@ const HostedCreditCardFieldset: FunctionComponent<HostedCreditCardFieldsetProps>
     focusedFieldType,
 }) => (
     <Fieldset
+        additionalClassName="form-fieldset--creditCardFieldset"
         legend={
             <Legend hidden>
                 <TranslatedString id="payment.credit_card_text" />

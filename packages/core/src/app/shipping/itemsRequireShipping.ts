@@ -1,4 +1,4 @@
-import { Cart, StoreConfig } from '@bigcommerce/checkout-sdk';
+import { type Cart, type StoreConfig } from '@bigcommerce/checkout-sdk';
 
 const itemsRequireShipping = (cart?: Cart, config?: StoreConfig) => {
     if (!cart) {
@@ -9,8 +9,7 @@ const itemsRequireShipping = (cart?: Cart, config?: StoreConfig) => {
         return true;
     }
 
-    if (config && cart.lineItems.customItems
-    ) {
+    if (config && cart.lineItems.customItems) {
         return cart.lineItems.customItems.length > 0;
     }
 

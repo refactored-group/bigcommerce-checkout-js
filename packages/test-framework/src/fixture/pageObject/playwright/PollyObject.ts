@@ -1,5 +1,5 @@
-import { Page } from '@playwright/test';
-import { MODE, Polly } from '@pollyjs/core';
+import { type Page } from '@playwright/test';
+import { type MODE, Polly } from '@pollyjs/core';
 import { API } from '@pollyjs/node-server';
 import FSPersister from '@pollyjs/persister-fs';
 import { includes, isObject } from 'lodash';
@@ -78,6 +78,12 @@ export class PollyObject {
 
             if (req.body && req.body.length > 0) {
                 req.body = JSON.stringify(this.sortPayload(req.jsonBody()));
+            }
+
+            // The store-credit endpoint sends a checkout `version` field that changes between
+            // environments. Clear the body so CI and local both match the same HAR entry.
+            if (includes(req.url, '/store-credit')) {
+                req.body = '';
             }
         });
     }
@@ -194,9 +200,15 @@ export class PollyObject {
 
         if (this.polly && recordingsDir) {
             const api = new API({ recordingsDir });
+
             // PollyJS type bug: The type definition does not match with the actual implementation.
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call
-            const entries = api.getRecording(this.polly.recordingId).body?.log?.entries;
+            interface PollyApiWithGetRecording {
+                getRecording(id: string): { body?: { log?: { entries?: unknown } } };
+            }
+
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+            const typedApi = api as unknown as PollyApiWithGetRecording;
+            const entries = typedApi.getRecording(this.polly.recordingId).body?.log?.entries;
 
             if (entries) {
                 return entries;

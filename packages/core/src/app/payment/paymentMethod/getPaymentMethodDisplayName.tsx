@@ -1,4 +1,4 @@
-import { LanguageService, PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { type LanguageService, type PaymentMethod } from '@bigcommerce/checkout-sdk';
 
 import PaymentMethodId from './PaymentMethodId';
 
@@ -12,6 +12,7 @@ export default function getPaymentMethodDisplayName(
 
         if (
             method.id === PaymentMethodId.PaypalCommerceCredit ||
+            method.id === PaymentMethodId.BigCommercePaymentsPayLater ||
             method.id === PaymentMethodId.BraintreePaypalCredit
         ) {
             const { payPalCreditProductBrandName } = method.initializationData;
@@ -21,6 +22,17 @@ export default function getPaymentMethodDisplayName(
             }
 
             return 'Pay Later';
+        }
+
+        if (
+            method.gateway === PaymentMethodId.WorldpayAccess &&
+            method.id === PaymentMethodId.WorldpayAccessOpenBanking
+        ) {
+            return language.translate('payment.open_banking_display_name_text');
+        }
+
+        if (method.id === PaymentMethodId.BigCommercePaymentsInvoices) {
+            return language.translate('payment.invoices_display_name_text');
         }
 
         if (

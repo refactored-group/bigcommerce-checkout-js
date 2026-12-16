@@ -1,8 +1,8 @@
 import {
-    CustomItem,
-    DigitalItem,
-    GiftCertificateItem,
-    PhysicalItem,
+    type CustomItem,
+    type DigitalItem,
+    type GiftCertificateItem,
+    type PhysicalItem,
 } from '@bigcommerce/checkout-sdk';
 
 export function getCustomItem(): CustomItem {
@@ -19,6 +19,7 @@ export function getCustomItem(): CustomItem {
 export function getPhysicalItem(): PhysicalItem {
     return {
         id: '666',
+        addedByAttributeId: null,
         variantId: 71,
         productId: 103,
         sku: 'CLC',
@@ -33,6 +34,7 @@ export function getPhysicalItem(): PhysicalItem {
         couponAmount: 0,
         listPrice: 200,
         salePrice: 200,
+        retailPrice: 200,
         comparisonPrice: 200,
         extendedListPrice: 200,
         extendedSalePrice: 200,
@@ -54,6 +56,7 @@ export function getPhysicalItem(): PhysicalItem {
 export function getDigitalItem(): DigitalItem {
     return {
         id: '667',
+        addedByAttributeId: null,
         variantId: 72,
         productId: 104,
         sku: 'CLX',
@@ -68,6 +71,7 @@ export function getDigitalItem(): DigitalItem {
         couponAmount: 0,
         listPrice: 100,
         salePrice: 100,
+        retailPrice: 100,
         comparisonPrice: 200,
         downloadPageUrl: 'url.php',
         downloadFileUrls: [],
@@ -111,6 +115,7 @@ export function getPicklistItem(): PhysicalItem[] {
     return [
         {
             id: '666',
+            addedByAttributeId: null,
             variantId: 71,
             productId: 103,
             sku: 'CLC',
@@ -125,6 +130,7 @@ export function getPicklistItem(): PhysicalItem[] {
             couponAmount: 0,
             listPrice: 200,
             salePrice: 200,
+            retailPrice: 200,
             comparisonPrice: 200,
             extendedListPrice: 200,
             extendedSalePrice: 200,
@@ -143,6 +149,7 @@ export function getPicklistItem(): PhysicalItem[] {
         },
         {
             id: '777',
+            addedByAttributeId: null,
             variantId: 72,
             productId: 104,
             sku: 'BLB',
@@ -157,6 +164,7 @@ export function getPicklistItem(): PhysicalItem[] {
             couponAmount: 0,
             listPrice: 100,
             salePrice: 100,
+            retailPrice: 100,
             comparisonPrice: 100,
             extendedListPrice: 100,
             extendedSalePrice: 100,

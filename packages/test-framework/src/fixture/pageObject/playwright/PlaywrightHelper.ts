@@ -1,9 +1,12 @@
-import { Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import { includes } from 'lodash';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { getStoreUrl } from '../../';
-import { CheckoutPagePreset } from '../../../';
+import { type CheckoutPagePreset } from '../../../';
 
+import { getAppVersion } from './getAppVersion';
 import { PollyObject } from './PollyObject';
 import { ServerSideRender } from './ServerSideRender';
 
@@ -101,6 +104,40 @@ export class PlaywrightHelper {
         await this.mockRoutes();
 
         if (this.isReplay) {
+            // The upstream recordings predate the fork's product classification and store
+            // settings requests. Keep those shoppers on the ordinary delivery path.
+            const headers = {
+                'access-control-allow-origin': '*',
+                'access-control-allow-headers': 'content-type',
+            };
+
+            await this.page.route('**/store-front/api/stores/*/products/restrictions', (route) =>
+                route.fulfill({ headers, json: { schema_version: 2, restrictions: [] } }),
+            );
+            await this.page.route('**/store-front/api/stores/*', (route) =>
+                route.fulfill({ headers, json: { enable_in_store_pickup: false } }),
+            );
+            await this.page.route('**/big_commerce/api/checkouts/*/handoff', (route) =>
+                route.fulfill({ headers, json: { active: false, consumed: false, revision: 0 } }),
+            );
+
+            // Load the hosted-field code shipped with this checkout's SDK in replay.
+            // The hosted field fixtures request this module through the CDN loader.
+            await this.page.route('https://checkout-sdk.bigcommerce.com/v1/loader.js', (route) => {
+                const sdk = dirname(require.resolve('@bigcommerce/checkout-sdk'));
+                const hosted = readFileSync(join(sdk, 'hosted-form.js'), 'utf8');
+
+                return route.fulfill({
+                    contentType: 'application/javascript',
+                    body: `window.checkoutKitLoader = { async load(name) {
+                        if(name !== 'hosted-form') throw new Error('Unexpected hosted module');
+                        const module = {exports:{}};
+                        ${hosted}
+                        return module.exports;
+                    }};`,
+                });
+            });
+
             // creating local checkout environment during replay
             this.polly.enableReplay();
 
@@ -145,11 +182,13 @@ export class PlaywrightHelper {
             const localhostUrl = `http://localhost:${process.env.PORT || ''}`;
             const storeUrl = this.isReplay ? localhostUrl : this.storeUrl;
             const checkoutUrl = this.isReplay ? `${localhostUrl}/checkout` : `${storeUrl}/checkout`;
+            const appVersion = getAppVersion();
             const htmlStr = await this.server.renderFile(filePath, {
                 ...data,
                 localhostUrl,
                 storeUrl,
                 checkoutUrl,
+                appVersion,
             });
 
             await this.page.route(url, (route) => {

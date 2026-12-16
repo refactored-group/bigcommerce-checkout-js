@@ -1,4 +1,4 @@
-import { BrowserOptions } from '@sentry/browser';
+import type { BrowserOptions } from '@sentry/browser';
 
 export default interface ErrorLogger {
     /**
@@ -10,6 +10,7 @@ export default interface ErrorLogger {
      * @param meta Any extra meta data
      */
     log(error: Error, tags?: ErrorTags, level?: ErrorLevelType, meta?: ErrorMeta): void;
+    logMessage?(message: string): void;
 }
 
 export interface ErrorLoggerOptions {

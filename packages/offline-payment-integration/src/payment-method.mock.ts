@@ -1,4 +1,4 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
 
 export function getMethod(): PaymentMethod {
     return {
@@ -12,5 +12,6 @@ export function getMethod(): PaymentMethod {
             testMode: false,
         },
         type: 'PAYMENT_TYPE_OFFLINE',
+        skipRedirectConfirmationAlert: false,
     };
 }

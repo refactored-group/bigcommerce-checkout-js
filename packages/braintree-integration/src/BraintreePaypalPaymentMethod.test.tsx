@@ -1,19 +1,19 @@
-import { createCheckoutService, LanguageService } from '@bigcommerce/checkout-sdk';
+import { createCheckoutService, type LanguageService } from '@bigcommerce/checkout-sdk';
+import { createBraintreePaypalPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/braintree';
 import { EventEmitter } from 'events';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
+    LocaleContext,
+    type LocaleContextType,
     PaymentFormContext,
-    PaymentFormService,
-} from '@bigcommerce/checkout/payment-integration-api';
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { InstrumentDeclinedError } from '@bigcommerce/checkout/error-handling-utils';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
 import {
     getBraintreePaypalPaymentMethod,
     getCart,
@@ -28,9 +28,9 @@ import BraintreePaypalPaymentMethod from './BraintreePaypalPaymentMethod';
 describe('BraintreePaypalPaymentMethod', () => {
     let eventEmitter: EventEmitter;
     let BraintreePaypalPaymentMethodTest: FunctionComponent;
-    let paymentForm: PaymentFormService;
     let localeContext: LocaleContextType;
 
+    const paymentForm: PaymentFormService = getPaymentFormServiceMock();
     const checkoutService = createCheckoutService();
     const checkoutState = checkoutService.getState();
     const defaultProps = {
@@ -40,19 +40,14 @@ describe('BraintreePaypalPaymentMethod', () => {
         language: { translate: jest.fn() } as unknown as LanguageService,
         method: getBraintreePaypalPaymentMethod(),
         onUnhandledError: jest.fn(),
-
-        paymentForm: {
-            hidePaymentSubmitButton: jest.fn(),
-            setSubmitted: jest.fn(),
-            submitForm: jest.fn(),
-        } as unknown as PaymentFormService,
+        paymentForm,
     };
 
     beforeEach(() => {
         const providerError = new Error('INSTRUMENT_DECLINED');
 
         eventEmitter = new EventEmitter();
-        paymentForm = getPaymentFormServiceMock();
+        jest.spyOn(paymentForm, 'validateForm').mockResolvedValue({});
         localeContext = createLocaleContext(getStoreConfig());
 
         jest.spyOn(checkoutState.data, 'getCart').mockReturnValue(getCart());
@@ -107,10 +102,13 @@ describe('BraintreePaypalPaymentMethod', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: defaultProps.method.gateway,
             methodId: defaultProps.method.id,
+            integrations: [createBraintreePaypalPaymentStrategy],
             braintree: {
                 onError: expect.any(Function),
                 onRenderButton: expect.any(Function),
                 submitForm: expect.any(Function),
+                onValidate: expect.any(Function),
+                onInitButton: expect.any(Function),
                 containerId: '#checkout-payment-continue',
             },
         });
@@ -121,9 +119,140 @@ describe('BraintreePaypalPaymentMethod', () => {
 
         eventEmitter.emit('onError');
 
-        expect(defaultProps.onUnhandledError).toHaveBeenCalledWith(
-            new Error(defaultProps.language.translate('payment.errors.instrument_declined')),
-        );
+        expect(defaultProps.onUnhandledError).toHaveBeenCalledWith(new InstrumentDeclinedError());
+    });
+
+    it('passed form validation by calling onValidate callback', async () => {
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                if (options.braintree?.onError) {
+                    await options.braintree.onValidate?.(resolve, reject);
+                }
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+
+        render(<BraintreePaypalPaymentMethodTest />);
+
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
+        eventEmitter.emit('onValidate', validationSuccess, () => {});
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(defaultProps.paymentForm.validateForm).toHaveBeenCalled();
+        expect(validationSuccess).toHaveBeenCalled();
+    });
+
+    it('is not passing form validation by calling onValidate callback', async () => {
+        jest.spyOn(paymentForm, 'validateForm').mockResolvedValue({
+            field1: 'validation error message',
+            field2: 'validation error message',
+        });
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                if (options.braintree?.onError) {
+                    await options.braintree.onValidate?.(resolve, reject);
+                }
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationReject = jest.fn();
+
+        render(<BraintreePaypalPaymentMethodTest />);
+
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
+        eventEmitter.emit('onValidate', () => {}, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(paymentForm.validateForm).toHaveBeenCalled();
+        expect(paymentForm.setSubmitted).toHaveBeenCalled();
+        expect(paymentForm.setFieldTouched).toHaveBeenCalledTimes(2);
+        expect(validationReject).toHaveBeenCalled();
+    });
+
+    it('does not pass validation when billing address cannot be saved', async () => {
+        jest.spyOn(paymentForm, 'ensureBillingAddressSaved').mockResolvedValue(false);
+        jest.mocked(paymentForm.setSubmitted).mockClear();
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                await options.braintree?.onValidate?.(resolve, reject);
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+        const validationReject = jest.fn();
+
+        render(<BraintreePaypalPaymentMethodTest />);
+
+        eventEmitter.emit('onValidate', validationSuccess, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(paymentForm.ensureBillingAddressSaved).toHaveBeenCalled();
+        expect(paymentForm.setSubmitted).toHaveBeenCalledWith(true);
+        expect(validationReject).toHaveBeenCalled();
+        expect(validationSuccess).not.toHaveBeenCalled();
+    });
+
+    it('passes validation when billing address is saved', async () => {
+        const submit = jest.spyOn(paymentForm, 'submitForm').mockClear();
+
+        jest.spyOn(paymentForm, 'ensureBillingAddressSaved').mockResolvedValue(true);
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                await options.braintree?.onValidate?.(resolve, reject);
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+        const validationReject = jest.fn();
+
+        render(<BraintreePaypalPaymentMethodTest />);
+
+        eventEmitter.emit('onValidate', validationSuccess, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(submit).not.toHaveBeenCalled();
+        expect(validationSuccess).toHaveBeenCalled();
+        expect(validationReject).not.toHaveBeenCalled();
+    });
+
+    it('passes validation when no billing form is registered', async () => {
+        jest.spyOn(paymentForm, 'ensureBillingAddressSaved').mockResolvedValue(undefined);
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                await options.braintree?.onValidate?.(resolve, reject);
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+        const validationReject = jest.fn();
+
+        render(<BraintreePaypalPaymentMethodTest />);
+
+        eventEmitter.emit('onValidate', validationSuccess, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(validationSuccess).toHaveBeenCalled();
+        expect(validationReject).not.toHaveBeenCalled();
     });
 
     it('hides payment submit button by calling onRenderButton callback', () => {

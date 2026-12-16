@@ -1,27 +1,28 @@
 import '@testing-library/jest-dom';
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
-    PaymentInitializeOptions,
-    PaymentMethod,
+    type PaymentInitializeOptions,
+    type PaymentMethod,
 } from '@bigcommerce/checkout-sdk';
+import { createBraintreeVisaCheckoutPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/braintree';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
-    getPaymentMethodName,
+    LocaleContext,
+    type LocaleContextType,
     PaymentFormContext,
-    PaymentFormService,
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
+import {
+    getPaymentMethodName,
     PaymentMethodId,
-    PaymentMethodProps,
+    type PaymentMethodProps,
     PaymentMethodType,
 } from '@bigcommerce/checkout/payment-integration-api';
 import {
@@ -34,6 +35,12 @@ import {
 import { render, screen } from '@bigcommerce/checkout/test-utils';
 
 import VisaCheckoutPaymentMethod from './VisaCheckoutPaymentMethod';
+
+// The SDK declares braintreevisacheckout on the braintree integration's option
+// type, which it does not export; only the strategy factory is public.
+type VisaCheckoutInitializeOptions = PaymentInitializeOptions & {
+    braintreevisacheckout?: { onPaymentSelect?(): void };
+};
 
 describe('when using Visa Checkout payment', () => {
     let method: PaymentMethod;
@@ -128,8 +135,9 @@ describe('when using Visa Checkout payment', () => {
     it('reinitializes method once payment option is selected', async () => {
         render(<VisaCheckoutPaymentMethodTest {...defaultProps} method={method} />);
 
-        const options: PaymentInitializeOptions = (checkoutService.initializePayment as jest.Mock)
-            .mock.calls[0][0];
+        const options: VisaCheckoutInitializeOptions = (
+            checkoutService.initializePayment as jest.Mock
+        ).mock.calls[0][0];
 
         (checkoutService.initializePayment as jest.Mock).mockReset();
 
@@ -141,7 +149,7 @@ describe('when using Visa Checkout payment', () => {
         expect(checkoutService.deinitializePayment).toHaveBeenCalledWith({ methodId: method.id });
         expect(checkoutService.initializePayment).toHaveBeenCalledWith({
             methodId: method.id,
-
+            integrations: [createBraintreeVisaCheckoutPaymentStrategy],
             [method.id]: expect.any(Object),
         });
     });
@@ -152,8 +160,9 @@ describe('when using Visa Checkout payment', () => {
             Promise.reject(new Error('test error')),
         );
 
-        const options: PaymentInitializeOptions = (checkoutService.initializePayment as jest.Mock)
-            .mock.calls[0][0];
+        const options: VisaCheckoutInitializeOptions = (
+            checkoutService.initializePayment as jest.Mock
+        ).mock.calls[0][0];
 
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
         options.braintreevisacheckout!.onPaymentSelect!();
@@ -163,7 +172,7 @@ describe('when using Visa Checkout payment', () => {
         expect(checkoutService.deinitializePayment).toHaveBeenCalledWith({ methodId: method.id });
         expect(checkoutService.initializePayment).toHaveBeenCalledWith({
             methodId: method.id,
-
+            integrations: [createBraintreeVisaCheckoutPaymentStrategy],
             [method.id]: expect.any(Object),
         });
 

@@ -1,14 +1,21 @@
 import {
-    AccountInstrument,
-    HostedInstrument,
-    PayPalCommerceAlternativeMethodsPaymentOptions,
-    PayPalCommerceCreditPaymentInitializeOptions,
-    PayPalCommercePaymentInitializeOptions,
-    PayPalCommerceVenmoPaymentInitializeOptions,
+    type AccountInstrument,
+    type HostedInstrument,
+    type PayPalCommerceAlternativeMethodsPaymentOptions,
+    type PayPalCommerceCreditPaymentInitializeOptions,
+    type PayPalCommercePaymentInitializeOptions,
+    type PayPalCommerceVenmoPaymentInitializeOptions,
 } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, useCallback, useEffect, useRef } from 'react';
+import {
+    createPayPalCommerceAlternativeMethodsPaymentStrategy,
+    createPayPalCommerceCreditPaymentStrategy,
+    createPayPalCommercePaymentStrategy,
+    createPayPalCommerceVenmoPaymentStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/paypal-commerce';
+import React, { type FunctionComponent, useCallback, useEffect, useRef } from 'react';
 
-import { PaymentMethodProps } from '@bigcommerce/checkout/payment-integration-api';
+import { InstrumentDeclinedError } from '@bigcommerce/checkout/error-handling-utils';
+import { type PaymentMethodProps } from '@bigcommerce/checkout/payment-integration-api';
 
 type PayPalCommerceProvidersPaymentInitializeOptions =
     PayPalCommerceAlternativeMethodsPaymentOptions &
@@ -39,7 +46,6 @@ const PayPalCommercePaymentMethodComponent: FunctionComponent<
     providerOptionsData,
     children,
     currentInstrument,
-    language,
     shouldConfirmInstrument,
 }) => {
     const buttonActionsRef = useRef<ButtonActions | null>(null);
@@ -102,6 +108,12 @@ const PayPalCommercePaymentMethodComponent: FunctionComponent<
             await checkoutService.initializePayment({
                 gatewayId: method.gateway,
                 methodId: method.id,
+                integrations: [
+                    createPayPalCommerceAlternativeMethodsPaymentStrategy,
+                    createPayPalCommerceCreditPaymentStrategy,
+                    createPayPalCommercePaymentStrategy,
+                    createPayPalCommerceVenmoPaymentStrategy,
+                ],
                 [providerOptionsKey]: {
                     container: '#checkout-payment-continue',
                     shouldRenderPayPalButtonOnInitialization: false,
@@ -119,9 +131,7 @@ const PayPalCommercePaymentMethodComponent: FunctionComponent<
                         paymentForm.disableSubmit(method, true);
 
                         if (error.message === 'INSTRUMENT_DECLINED') {
-                            onUnhandledError(
-                                new Error(language.translate('payment.errors.instrument_declined')),
-                            );
+                            onUnhandledError(new InstrumentDeclinedError());
                         } else {
                             onUnhandledError(error);
                         }
@@ -132,6 +142,15 @@ const PayPalCommercePaymentMethodComponent: FunctionComponent<
                         if (keysValidation.length) {
                             paymentForm.setSubmitted(true);
                             keysValidation.forEach((key) => paymentForm.setFieldTouched(key));
+
+                            return reject();
+                        }
+
+                        const isBillingAddressSaved =
+                            await paymentForm.ensureBillingAddressSaved?.();
+
+                        if (isBillingAddressSaved === false) {
+                            paymentForm.setSubmitted(true);
 
                             return reject();
                         }

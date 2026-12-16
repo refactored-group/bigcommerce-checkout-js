@@ -1,3 +1,0 @@
-// Jest Snapshot v1, https://goo.gl/fbAQLP
-
-exports[`ShopperCurrency Component renders formatted amount in shopper currency 1`] = `"$10.00"`;

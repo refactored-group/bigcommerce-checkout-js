@@ -1,14 +1,34 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
-import { find, get, noop } from 'lodash';
-import React, { FunctionComponent, memo, useCallback, useMemo } from 'react';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { find, noop } from 'lodash';
+import React, { type FunctionComponent, memo, useCallback, useMemo } from 'react';
 
-import { connectFormik, ConnectFormikProps } from '../../common/form';
-import { isMobile } from '../../common/utility';
-import { Checklist, ChecklistItem } from '../../ui/form';
+import { useCheckout, useLocale, useThemeContext } from '@bigcommerce/checkout/contexts';
+import {
+    Checklist,
+    ChecklistItem,
+    LoadingOverlay,
+    PaymentMethodSkeleton,
+} from '@bigcommerce/checkout/ui';
 
+import { connectFormik, type ConnectFormikProps } from '../../common/form';
+
+import CustomChecklistItem from './CustomChecklistItem';
+import getPaymentMethodName from './getPaymentMethodName';
 import getUniquePaymentMethodId, { parseUniquePaymentMethodId } from './getUniquePaymentMethodId';
-import PaymentMethodTitle from './PaymentMethodTitle';
+import PaymentMethodTitle, { getPaymentMethodTitle } from './PaymentMethodTitle';
+import PaymentMethodType from './PaymentMethodType';
 import PaymentMethodV2 from './PaymentMethodV2';
+import { type PoDisabledReason, usePoMethodDisabledReason } from './usePoMethodDisabledReason';
+
+const EXPRESS_PAYMENT_METHOD_TYPES = new Set<string>([
+    PaymentMethodType.ApplePay,
+    PaymentMethodType.GooglePay,
+    PaymentMethodType.PayWithGoogle,
+    PaymentMethodType.Paypal,
+    PaymentMethodType.PaypalCredit,
+    PaymentMethodType.PaypalVenmo,
+    PaymentMethodType.VisaCheckout,
+]);
 
 export interface PaymentMethodListProps {
     isEmbedded?: boolean;
@@ -41,6 +61,36 @@ const PaymentMethodList: FunctionComponent<
     onSelect = noop,
     onUnhandledError,
 }) => {
+    const { language } = useLocale();
+    const { selectedState: config } = useCheckout(({ data }) => data.getConfig());
+    const { enhancedThemeV1 } = useThemeContext();
+
+    const chequeMethod = find(methods, { id: 'cheque' });
+    const chequeDisabledReason = usePoMethodDisabledReason(chequeMethod);
+
+    const titleText = useMemo(() => {
+        if (config && values.paymentProviderRadio) {
+            const checkoutSettings = config.checkoutSettings;
+            const cdnBasePath = config.cdnPath;
+            const storeCountryCode = config.storeProfile.storeCountryCode;
+            const paymentMethod = getPaymentMethodFromListValue(
+                methods,
+                values.paymentProviderRadio,
+            );
+            const methodName = getPaymentMethodName(language)(paymentMethod);
+            const { titleText } = getPaymentMethodTitle(
+                language,
+                cdnBasePath,
+                checkoutSettings,
+                storeCountryCode,
+            )(paymentMethod);
+
+            return titleText || methodName;
+        }
+
+        return '';
+    }, [config, values.paymentProviderRadio]);
+
     const handleSelect = useCallback(
         (value: string) => {
             onSelect(getPaymentMethodFromListValue(methods, value));
@@ -48,29 +98,21 @@ const PaymentMethodList: FunctionComponent<
         [methods, onSelect],
     );
 
-    return (
+    const checklist = (
         <Checklist
             defaultSelectedItemId={values.paymentProviderRadio}
-            isDisabled={isInitializingPayment}
             name="paymentProviderRadio"
             onSelect={handleSelect}
         >
             {methods.map((method) => {
                 const value = getUniquePaymentMethodId(method.id, method.gateway);
-                const showOnlyOnMobileDevices = get(
-                    method,
-                    'initializationData.showOnlyOnMobileDevices',
-                    false,
-                );
-
-                if (showOnlyOnMobileDevices && !isMobile()) {
-                    return;
-                }
 
                 return (
                     <PaymentMethodListItem
-                        isDisabled={isInitializingPayment}
+                        disabledReason={method === chequeMethod ? chequeDisabledReason : undefined}
                         isEmbedded={isEmbedded}
+                        isInitializingPayment={isInitializingPayment}
+                        isSelected={value === values.paymentProviderRadio}
                         isUsingMultiShipping={isUsingMultiShipping}
                         key={value}
                         method={method}
@@ -81,11 +123,28 @@ const PaymentMethodList: FunctionComponent<
             })}
         </Checklist>
     );
+
+    return (
+        <>
+            <div aria-live="assertive" className="is-srOnly" role="status">
+                {titleText}
+            </div>
+            {enhancedThemeV1 ? (
+                checklist
+            ) : (
+                <LoadingOverlay isLoading={Boolean(isInitializingPayment)}>
+                    {checklist}
+                </LoadingOverlay>
+            )}
+        </>
+    );
 };
 
 interface PaymentMethodListItemProps {
-    isDisabled?: boolean;
+    disabledReason?: PoDisabledReason;
     isEmbedded?: boolean;
+    isInitializingPayment?: boolean;
+    isSelected: boolean;
     isUsingMultiShipping?: boolean;
     method: PaymentMethod;
     value: string;
@@ -93,15 +152,21 @@ interface PaymentMethodListItemProps {
 }
 
 const PaymentMethodListItem: FunctionComponent<PaymentMethodListItemProps> = ({
-    isDisabled,
+    disabledReason,
     isEmbedded,
+    isInitializingPayment,
+    isSelected,
     isUsingMultiShipping,
     method,
     onUnhandledError,
     value,
 }) => {
+    const { enhancedThemeV1 } = useThemeContext();
+    const isCustomChecklistItem = Boolean(method.initializationData?.isCustomChecklistItem);
+    const isExpressPaymentMethod = EXPRESS_PAYMENT_METHOD_TYPES.has(method.method);
+
     const renderPaymentMethod = useMemo(() => {
-        return (
+        const paymentMethod = (
             <PaymentMethodV2
                 isEmbedded={isEmbedded}
                 isUsingMultiShipping={isUsingMultiShipping}
@@ -109,18 +174,56 @@ const PaymentMethodListItem: FunctionComponent<PaymentMethodListItemProps> = ({
                 onUnhandledError={onUnhandledError || noop}
             />
         );
-    }, [isEmbedded, isUsingMultiShipping, method, onUnhandledError]);
+
+        // Express methods do not have a body — the skeleton would flash in and out.
+        const shouldShowSkeleton =
+            enhancedThemeV1 && !isCustomChecklistItem && !isExpressPaymentMethod;
+
+        return shouldShowSkeleton ? (
+            <LoadingOverlay
+                hideContentWhenLoading
+                isLoading={isSelected && Boolean(isInitializingPayment)}
+                loadingSkeleton={<PaymentMethodSkeleton />}
+            >
+                {paymentMethod}
+            </LoadingOverlay>
+        ) : (
+            paymentMethod
+        );
+    }, [
+        enhancedThemeV1,
+        isCustomChecklistItem,
+        isExpressPaymentMethod,
+        isEmbedded,
+        isInitializingPayment,
+        isSelected,
+        isUsingMultiShipping,
+        method,
+        onUnhandledError,
+    ]);
 
     const renderPaymentMethodTitle = useCallback(
-        (isSelected: boolean) => <PaymentMethodTitle isSelected={isSelected} method={method} onUnhandledError={onUnhandledError} />,
-        [method],
+        (isSelected: boolean) => (
+            <PaymentMethodTitle
+                disabledReason={disabledReason}
+                isSelected={isSelected}
+                method={method}
+                onUnhandledError={onUnhandledError}
+            />
+        ),
+        [disabledReason, method],
     );
+
+    if (isCustomChecklistItem) {
+        return <CustomChecklistItem content={renderPaymentMethod} htmlId={`radio-${value}`} />;
+    }
 
     return (
         <ChecklistItem
             content={renderPaymentMethod}
             htmlId={`radio-${value}`}
-            isDisabled={isDisabled}
+            isDisabled={Boolean(disabledReason)}
+            isReadOnly={isInitializingPayment}
             label={renderPaymentMethodTitle}
             value={value}
         />

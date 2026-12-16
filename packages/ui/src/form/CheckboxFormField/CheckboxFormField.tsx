@@ -1,6 +1,6 @@
-import { FieldProps } from 'formik';
+import { type FieldProps } from 'formik';
 import { kebabCase } from 'lodash';
-import React, { FunctionComponent, memo, ReactNode, useCallback } from 'react';
+import React, { type FunctionComponent, memo, type ReactNode, useCallback } from 'react';
 
 import { BasicFormField } from '../BasicFormField';
 import { CheckboxInput } from '../CheckboxInput';
@@ -12,6 +12,7 @@ export interface CheckboxFormFieldProps {
     name: string;
     id?: string;
     labelContent: ReactNode;
+    testId?: string;
     onChange?(isChecked: boolean): void;
 }
 
@@ -22,6 +23,7 @@ const CheckboxFormField: FunctionComponent<CheckboxFormFieldProps> = ({
     onChange,
     name,
     id,
+    testId,
 }) => {
     const renderField = useCallback(
         ({ field }: FieldProps) => (
@@ -32,6 +34,7 @@ const CheckboxFormField: FunctionComponent<CheckboxFormFieldProps> = ({
                     disabled={disabled}
                     id={id || field.name}
                     label={labelContent}
+                    testId={testId}
                 />
 
                 <FormFieldError
@@ -41,7 +44,7 @@ const CheckboxFormField: FunctionComponent<CheckboxFormFieldProps> = ({
                 />
             </>
         ),
-        [disabled, id, labelContent, name],
+        [disabled, id, labelContent, name, testId],
     );
 
     return (

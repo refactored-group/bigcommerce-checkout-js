@@ -29,6 +29,6 @@ test.describe('KlarnaV2', () => {
         await assertions.shouldSeePaymentStep();
         await assertions.shouldSeeElement(klarnaV2WidgetSelector);
 
-        expect(klarnaRequestMade).toBe(true);
+        await expect.poll(() => klarnaRequestMade).toBe(true);
     });
 });

@@ -1,4 +1,4 @@
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import { TranslatedHtml, TranslatedString } from '@bigcommerce/checkout/locale';
 import { CheckboxFormField } from '@bigcommerce/checkout/ui';
@@ -9,8 +9,8 @@ export interface BoltCustomFormProps {
 }
 
 const agreementTranslationOptions = {
-    privacyPolicyUrl: 'https://www.bolt.com/privacy/',
-    termsUrl: 'https://www.bolt.com/end-user-terms/',
+    privacyPolicyUrl: 'https://www.boltapp.com/privacy/',
+    termsUrl: 'https://www.boltapp.com/end-user-terms/',
 };
 
 const benefitsList = [

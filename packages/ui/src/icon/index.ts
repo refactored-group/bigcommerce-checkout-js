@@ -1,5 +1,13 @@
 export { default as CreditCardIcon } from './CreditCardIcon';
-export { IconSize, IconProps } from './withIconContainer';
+export { default as CreditCardIconList } from './CreditCardIconList';
+export { CreditCardIconListV2 } from './CreditCardIconListV2';
+export {
+    default as mapFromPaymentMethodCardType,
+    getPaymentMethodIconComponent,
+    filterInstrumentTypes,
+} from './mapFromPaymentMethodCardType';
+export type { IconProps } from './IconContainer';
+export { IconSize } from './IconContainer';
 export { default as IconBitCoin } from './IconBitCoin';
 export { default as IconBitCoinCash } from './IconBitCoinCash';
 export { default as IconBolt } from './IconBolt';
@@ -29,8 +37,10 @@ export { default as IconClose } from './IconClose';
 export { default as IconCloseWithBorder } from './IconCloseWithBorder';
 export { default as IconDogeCoin } from './IconDogeCoin';
 export { default as IconError } from './IconError';
+export { default as IconEdit } from './IconEdit';
 export { default as IconEthereum } from './IconEthereum';
 export { default as IconGiftCertificate } from './IconGiftCertificate';
+export { default as IconGiftCertificateNew } from './IconGiftCertificateNew';
 export { default as IconHelp } from './IconHelp';
 export { default as IconEye } from './IconEye';
 export { default as IconEyeSlash } from './IconEyeSlash';
@@ -48,3 +58,8 @@ export { default as IconPayPalFastlane } from './IconPayPalFastlane';
 export { default as IconNewAccount } from './IconNewAccount';
 export { default as IconUsdCoin } from './IconUsdCoin';
 export { default as IconAch } from './IconAch';
+export { default as IconRemoveCoupon } from './IconRemoveCoupon';
+export { default as IconCoupon } from './IconCoupon';
+export { default as IconDownArrow } from './IconDownArrow';
+export { default as IconUpArrow } from './IconUpArrow';
+export { default as IconArrowLeft } from './IconArrowLeft';

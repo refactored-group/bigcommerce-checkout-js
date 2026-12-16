@@ -1,6 +1,6 @@
 /* istanbul ignore file */
 
-import React, { FunctionComponent, memo, MouseEvent, useCallback } from 'react';
+import React, { type FunctionComponent, memo, type MouseEvent, useCallback } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
 
@@ -34,14 +34,14 @@ const MultiCheckboxControl: FunctionComponent<MultiCheckboxControlProps> = ({
     );
 
     return (
-        <ul className="multiCheckbox--controls">
+        <ul className="multiCheckbox--controls body-regular">
             <li className="multiCheckbox--control">
                 <TranslatedString id="address.select" />
             </li>
 
             <li className="multiCheckbox--control">
                 <a
-                    data-test={`${testId || ''}Checkbox-all-button`}
+                    data-test={`${testId}Checkbox-all-button`}
                     href="#"
                     onClick={handleSelectAllClick}
                 >
@@ -51,7 +51,7 @@ const MultiCheckboxControl: FunctionComponent<MultiCheckboxControlProps> = ({
 
             <li className="multiCheckbox--control">
                 <a
-                    data-test={`${testId || ''}Checkbox-none-button`}
+                    data-test={`${testId}Checkbox-none-button`}
                     href="#"
                     onClick={handleSelectNoneClick}
                 >

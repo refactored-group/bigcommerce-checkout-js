@@ -1,353 +1,468 @@
-import { Address } from '@bigcommerce/checkout-sdk';
+import { createCheckoutService, createEmbeddedCheckoutMessenger } from '@bigcommerce/checkout-sdk';
+import { within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
 import React from 'react';
 
-import { Checkout } from './Checkout';
-import CheckoutStepType from './CheckoutStepType';
+import { ExtensionService } from '@bigcommerce/checkout/checkout-extension';
+import {
+    AnalyticsProviderMock,
+    CheckoutProvider,
+    ExtensionProvider,
+    LocaleProvider,
+    ThemeProvider,
+} from '@bigcommerce/checkout/contexts';
+import { getLanguageService } from '@bigcommerce/checkout/locale';
+import { CHECKOUT_ROOT_NODE_ID } from '@bigcommerce/checkout/payment-integration-api';
+import {
+    CheckoutPageNodeObject,
+    CheckoutPreset,
+    checkoutSettings,
+    checkoutWithDigitalCart,
+    checkoutWithShipping,
+} from '@bigcommerce/checkout/test-framework';
+import { renderWithoutWrapper, screen } from '@bigcommerce/checkout/test-utils';
+
+import { createErrorLogger } from '../common/error';
+import {
+    createEmbeddedCheckoutStylesheet,
+    createEmbeddedCheckoutSupport,
+} from '../embeddedCheckout';
+
+import Checkout from './Checkout';
 import { pickupCartSignature } from './pickup/pickup';
-import { FulfillmentChoice } from './pickup/PickupShipping';
 
-const customerAddress = {
-  address1: '100 Customer Way',
-  address2: '',
-  city: 'Austin',
-  company: '',
-  country: 'United States',
-  countryCode: 'US',
-  customFields: [],
-  firstName: 'Jane',
-  lastName: 'Doe',
-  phone: '5555550100',
-  postalCode: '78701',
-  stateOrProvince: 'Texas',
-  stateOrProvinceCode: 'TX',
-} as Address;
-
-const makeCheckout = () => {
-  const cart = {
-    id: 'cart-1',
-    lineItems: {
-      physicalItems: [],
-    },
-  };
-  let consignments: any[] = [];
-  const selectors = () =>
-    ({
-      data: {
-        getCart: () => cart,
-        getCheckout: () => ({ id: cart.id }),
-        getCustomer: () => ({ id: 4, isGuest: false }),
-        getConsignments: () => consignments,
-      },
-    } as any);
-  const deleteConsignment = jest.fn(async (id: string) => {
-    consignments = consignments.filter((consignment) => consignment.id !== id);
-
-    return selectors();
-  });
-  const props = {
-    analyticsTracker: {
-      exitCheckout: jest.fn(),
-      trackStepCompleted: jest.fn(),
-      trackStepViewed: jest.fn(),
-    },
-    assignItemsToAddress: jest.fn(),
-    cart,
-    clearError: jest.fn(),
-    consignments,
-    deleteConsignment,
-    errorLogger: { log: jest.fn() },
-    getCheckoutState: selectors,
-    loadShippingAddressFields: jest.fn().mockResolvedValue(selectors()),
-    loadShippingOptions: jest.fn().mockResolvedValue(selectors()),
-    steps: [],
-    unassignItemsToAddress: jest.fn(),
-  } as any;
-  const checkout = new Checkout(props);
-
-  (checkout as any).setState = (update: any, callback?: () => void) => {
-    const nextState =
-      typeof update === 'function' ? update(checkout.state, checkout.props) : update;
-    checkout.state = { ...checkout.state, ...nextState };
-    callback?.();
-  };
-
-  return {
-    checkout,
-    deleteConsignment,
-    props,
-    selectors,
-    setConsignments: (nextConsignments: any[]) => {
-      consignments = nextConsignments;
-      props.consignments = nextConsignments;
-    },
-  };
+let mockUseRealDealer = false;
+const mockLicense = '0-00-000-00-0A-00000';
+const mockDestination = {
+    ...checkoutWithShipping.consignments[0].shippingAddress,
+    company: `Fixture - ${mockLicense}`,
+};
+const mockConfirmation = {
+    address: mockDestination,
+    cartId: checkoutWithShipping.cart.id,
+    cartSignature: pickupCartSignature(checkoutWithShipping.cart),
+    customerIdentityKey: 'customer:99',
+    itemIds: checkoutWithShipping.consignments[0].lineItemIds,
+    license: mockLicense,
 };
 
-describe('Checkout FFL lifecycle', () => {
-  it.each([
-    ['regular', false, false, false],
-    ['firearm', true, false, false],
-    ['ammo', false, true, true],
-    ['ammo without subscription', false, true, false],
-    ['mixed', true, true, true],
-  ])('gates pickup for %s carts with the store setting', (_name, firearm, ammo, subscription) => {
-    const { checkout } = makeCheckout();
-    const subject = checkout as any;
-    subject.isPickupSessionBlocked = () => false;
-    subject.renderShippingStep = jest.fn(() => <div>Shipping form</div>);
-    subject.renderDealerShippingStep = jest.fn(() => <div>Dealer form</div>);
-    subject.state = {
-      ...checkout.state,
-      fflLineItems: firearm ? [{}] : [],
-      fflStateRestrictedItems: ammo ? [{}] : [],
-      withAmmoSubscription: subscription,
-    };
-    const step = { type: CheckoutStepType.Shipping };
+// Isolate navigation from the map. The checkout validates the saved assignment itself.
+jest.mock('./dealer/DealerShipping', () => ({
+    __esModule: true,
+    default: (props: {
+        navigateNextStep(same: boolean, confirmation: unknown): void;
+        selectedFFL?: { fflID: string };
+        setSelectedFFL(selection: { fflID: string }): void;
+    }) => {
+        if (mockUseRealDealer) {
+            const RealDealer = jest.requireActual('./dealer/DealerShipping').default;
 
-    for (const enabled of [false, true]) {
-      subject.state.enableInStorePickup = enabled;
-      const rendered = subject.renderDeliveryStep(step);
-      const offer = rendered.props.children.props.children[0];
-      expect(Boolean(offer)).toBe(enabled);
-      if (enabled) { expect(offer.type).toBe(FulfillmentChoice); }
-    }
-    expect(firearm || (ammo && subscription)
-      ? subject.renderDealerShippingStep : subject.renderShippingStep).toHaveBeenCalled();
-  });
+            return <RealDealer {...props} />;
+        }
 
-  it('owns one coordinator and an identity-scoped confirmed route across Shipping renders', () => {
-    const { checkout, props } = makeCheckout();
-    const coordinator = (checkout as any).fflConsignmentCoordinator;
-    (checkout as any).customerIdentityKey = 'guest:0';
-    (checkout as any).state = {
-      ...checkout.state,
-      fflLineItems: [],
-      fflProducts: [],
-      fflStateRestrictedItems: [],
-    };
+        const { navigateNextStep, setSelectedFFL, selectedFFL } = props;
 
-    (checkout as any).confirmAmmoRoutingSession({
-      cartId: 'cart-1',
-      confirmedCustomerAddress: customerAddress,
-      customerIdentityKey: 'guest:0',
-      stateCode: 'TX',
+        return (
+            <>
+                <button onClick={() => setSelectedFFL({ fflID: mockLicense })} type="button">
+                    Select dealer
+                </button>
+                <button
+                    disabled={!selectedFFL}
+                    onClick={() => navigateNextStep(false, mockConfirmation)}
+                    type="button"
+                >
+                    Continue
+                </button>
+            </>
+        );
+    },
+}));
+
+describe('Custom checkout with Automatic FFL', () => {
+    const checkout = new CheckoutPageNodeObject();
+
+    beforeAll(() => {
+        jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+        checkout.goto();
+    });
+    afterEach(() => {
+        mockUseRealDealer = false;
+        checkout.resetHandlers();
+    });
+    afterAll(() => {
+        checkout.close();
+        jest.restoreAllMocks();
     });
 
-    const step = {
-      isActive: true,
-      isBusy: false,
-      isRequired: true,
-      type: CheckoutStepType.Shipping,
-    } as any;
-    const firstDealer = (checkout as any).renderDealerShippingStep(step).props.children.props
-      .children;
-    const secondDealer = (checkout as any).renderDealerShippingStep(step).props.children.props
-      .children;
+    const renderCheckout = (
+        enhanced: boolean | undefined,
+        restored = false,
+        managed = false,
+        digital = false,
+        savedBusiness = false,
+    ) => {
+        const settings = checkoutSettings.storeConfig.checkoutSettings;
+        const config = {
+            ...checkoutSettings,
+            storeConfig: {
+                ...checkoutSettings.storeConfig,
+                checkoutSettings: {
+                    ...settings,
+                    isCustomCheckout: true,
+                    checkoutUserExperienceSettings: {
+                        ...settings.checkoutUserExperienceSettings,
+                        enhancedCheckoutThemeV1: enhanced ?? false,
+                    },
+                },
+            },
+        };
 
-    expect(firstDealer.props.fflConsignmentCoordinator).toBe(coordinator);
-    expect(secondDealer.props.fflConsignmentCoordinator).toBe(coordinator);
-    const handoffError = new Error('handoff failed');
-    firstDealer.props.onHandoffError(handoffError);
-    expect(props.errorLogger.log).toHaveBeenCalledWith(handoffError);
-    expect(checkout.state.confirmedAmmoRoutingSession).toEqual(
-      expect.objectContaining({ customerIdentityKey: 'guest:0', stateCode: 'TX' }),
+        if (enhanced === undefined) {
+            Reflect.deleteProperty(
+                config.storeConfig.checkoutSettings.checkoutUserExperienceSettings,
+                'enhancedCheckoutThemeV1',
+            );
+        }
+
+        if (managed) {
+            checkout.setRequestHandler(
+                http.post('*/store-front/api/stores/:store/products/restrictions', () =>
+                    HttpResponse.json({
+                        schema_version: 2,
+                        restrictions: [
+                            { id: checkoutWithShipping.cart.lineItems.physicalItems[0].productId },
+                        ],
+                    }),
+                ),
+            );
+        }
+
+        const office = { ...mockDestination, company: 'Sample Office' };
+        const home = { ...office, address1: '101 Home Street', company: '' };
+        const activeCheckout = savedBusiness
+            ? {
+                  ...checkoutWithShipping,
+                  consignments: [
+                      {
+                          ...checkoutWithShipping.consignments[0],
+                          address: office,
+                          shippingAddress: office,
+                      },
+                  ],
+                  customer: {
+                      ...checkoutWithShipping.customer,
+                      isGuest: false,
+                      id: 99,
+                      email: 'shopper@example.com',
+                      addresses: [
+                          { ...office, id: 88, type: 'commercial' as const },
+                          { ...home, id: 89, type: 'residential' as const },
+                      ],
+                  },
+              }
+            : managed
+              ? {
+                    ...checkoutWithShipping,
+                    consignments: [
+                        {
+                            ...checkoutWithShipping.consignments[0],
+                            shippingAddress: mockDestination,
+                            address: mockDestination,
+                        },
+                    ],
+                    customer: {
+                        ...checkoutWithShipping.customer,
+                        isGuest: false,
+                        id: 99,
+                        email: 'shopper@example.com',
+                    },
+                }
+              : digital
+                ? {
+                      ...checkoutWithDigitalCart,
+                      billingAddress: checkoutWithShipping.billingAddress,
+                      outstandingBalance: 0,
+                      grandTotal: 0,
+                      balanceDue: 0,
+                  }
+                : checkoutWithShipping;
+        const service = restored
+            ? checkout.use(CheckoutPreset.CheckoutWithShipping, {
+                  config,
+                  checkout: activeCheckout,
+              })
+            : createCheckoutService();
+
+        if (savedBusiness) {
+            checkout.updateCheckout('get', '/checkout/*', activeCheckout);
+            checkout.updateCheckout('put', '/checkouts/*/consignments/*', {
+                ...activeCheckout,
+                consignments: [
+                    { ...activeCheckout.consignments[0], shippingAddress: home, address: home },
+                ],
+            });
+        }
+
+        const logger = createErrorLogger();
+        const language = getLanguageService();
+
+        checkout.setRequestHandler(
+            http.get('/api/storefront/checkout-settings', () => HttpResponse.json(config)),
+        );
+
+        const billingWrites: unknown[] = [];
+
+        checkout.setRequestHandler(
+            http.put(
+                '/api/storefront/checkouts/:id/billing-address/:billingId',
+                async ({ request }) => {
+                    const changes = await request.json();
+
+                    billingWrites.push(changes);
+
+                    return HttpResponse.json({
+                        ...activeCheckout,
+                        billingAddress: {
+                            ...checkoutWithShipping.billingAddress,
+                            ...(typeof changes === 'object' ? changes : {}),
+                        },
+                    });
+                },
+            ),
+        );
+
+        renderWithoutWrapper(
+            <CheckoutProvider checkoutService={service}>
+                <LocaleProvider checkoutService={service} languageService={language}>
+                    <AnalyticsProviderMock>
+                        <ExtensionProvider extensionService={new ExtensionService(service, logger)}>
+                            <ThemeProvider>
+                                <Checkout
+                                    checkoutId="x"
+                                    containerId={CHECKOUT_ROOT_NODE_ID}
+                                    createEmbeddedMessenger={createEmbeddedCheckoutMessenger}
+                                    embeddedStylesheet={createEmbeddedCheckoutStylesheet()}
+                                    embeddedSupport={createEmbeddedCheckoutSupport(language)}
+                                    errorLogger={logger}
+                                />
+                            </ThemeProvider>
+                        </ExtensionProvider>
+                    </AnalyticsProviderMock>
+                </LocaleProvider>
+            </CheckoutProvider>,
+        );
+
+        return { billingWrites, service };
+    };
+
+    it.each([true, false])(
+        'requires a fresh choice for a restored company, keeping it available in Shipping (enhanced=%s)',
+        async (enhanced) => {
+            const { billingWrites } = renderCheckout(enhanced, true, false, false, true);
+
+            const picker = await screen.findByTestId(
+                'address-select-button',
+                {},
+                { timeout: 6000 },
+            );
+
+            expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+            expect(picker).not.toHaveTextContent('Sample Office');
+            await userEvent.click(picker);
+            expect(await screen.findByText('Sample Office')).toBeInTheDocument();
+            await userEvent.click(screen.getByText('101 Home Street'));
+            expect(await within(picker).findByText('101 Home Street')).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /^Continue/i })).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+            expect(billingWrites).toHaveLength(0);
+        },
     );
 
-    (checkout as any).confirmAmmoRoutingSession({
-      cartId: 'cart-1',
-      customerIdentityKey: 'customer:4',
-      stateCode: 'CA',
-    });
-
-    expect(checkout.state.confirmedAmmoRoutingSession).toEqual(
-      expect.objectContaining({ customerIdentityKey: 'guest:0', stateCode: 'TX' }),
+    it.each([true, false])(
+        'shows the actual dealer picker for a restored managed cart (enhanced=%s)',
+        async (enhanced) => {
+            mockUseRealDealer = true;
+            renderCheckout(enhanced, true, true);
+            expect(
+                await screen.findByRole('button', { name: /select your dealer/i }),
+            ).toBeEnabled();
+            expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+            expect(screen.queryByTestId('shipping-mode-toggle')).not.toBeInTheDocument();
+        },
     );
-  });
 
-  it('clears identity-bound consignments through the shared coordinator', async () => {
-    const { checkout, deleteConsignment, props, selectors, setConsignments } = makeCheckout();
-    setConsignments([
-      { id: 'consignment-1', lineItemIds: [], shippingAddress: customerAddress },
-      { id: 'consignment-2', lineItemIds: [], shippingAddress: customerAddress },
-    ]);
+    it.each([true, false])(
+        'omits Shipping on a digital order with no balance (enhanced=%s)',
+        async (enhanced) => {
+            renderCheckout(enhanced, true, false, true);
+            await screen.findByRole('heading', { name: 'Payment' });
+            await checkout.waitForBillingStep();
+            expect(screen.queryByRole('heading', { name: 'Shipping' })).not.toBeInTheDocument();
+            expect(Boolean(screen.queryByRole('heading', { name: 'Billing' }))).toBe(!enhanced);
+        },
+    );
 
-    const result = await (checkout as any).resetFflShippingState(selectors());
+    it('keeps payment unavailable until classification succeeds on retry', async () => {
+        let calls = 0;
 
-    expect(deleteConsignment.mock.calls.map(([id]) => id)).toEqual([
-      'consignment-1',
-      'consignment-2',
-    ]);
-    expect(result.data.getConsignments()).toEqual([]);
-    expect(props.loadShippingAddressFields).toHaveBeenCalledTimes(1);
-    expect(props.loadShippingOptions).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the confirmed route and dealer when identity cleanup fails', async () => {
-    const { checkout, deleteConsignment, selectors, setConsignments } = makeCheckout();
-    const confirmedAmmoRoutingSession = {
-      cartId: 'cart-1',
-      confirmedCustomerAddress: customerAddress,
-      customerIdentityKey: 'guest:0',
-      stateCode: 'TX',
-    };
-    const handleUnhandledError = jest.fn();
-
-    setConsignments([{ id: 'consignment-1', lineItemIds: [], shippingAddress: customerAddress }]);
-    deleteConsignment.mockRejectedValueOnce(new Error('cleanup failed'));
-    (checkout as any).state = {
-      ...checkout.state,
-      confirmedAmmoRoutingSession,
-      customerAddressSelection: customerAddress,
-      selectedFFL: customerAddress,
-    };
-    (checkout as any).isFflRelatedCart = true;
-    (checkout as any).customerIdentityKey = 'guest:1';
-    (checkout as any).handleUnhandledError = handleUnhandledError;
-
-    await (checkout as any).queueCustomerIdentityReset(selectors(), 'guest:1');
-
-    expect(checkout.state.confirmedAmmoRoutingSession).toBe(confirmedAmmoRoutingSession);
-    expect(checkout.state.customerAddressSelection).toBe(customerAddress);
-    expect(checkout.state.selectedFFL).toBe(customerAddress);
-    expect(handleUnhandledError).toHaveBeenCalledWith(expect.any(Error));
-  });
-
-  it('clears the confirmed route and dealer only after identity cleanup succeeds', async () => {
-    const { checkout, selectors, setConsignments } = makeCheckout();
-
-    setConsignments([{ id: 'consignment-1', lineItemIds: [], shippingAddress: customerAddress }]);
-    (checkout as any).state = {
-      ...checkout.state,
-      confirmedAmmoRoutingSession: {
-        cartId: 'cart-1',
-        confirmedCustomerAddress: customerAddress,
-        customerIdentityKey: 'guest:0',
-        stateCode: 'TX',
-      },
-      customerAddressSelection: customerAddress,
-      selectedFFL: customerAddress,
-      shippingOrderCommentDraft: 'Do not keep this identity-bound draft',
-    };
-    (checkout as any).isFflRelatedCart = true;
-    (checkout as any).customerIdentityKey = 'guest:1';
-
-    await (checkout as any).queueCustomerIdentityReset(selectors(), 'guest:1');
-
-    expect(checkout.state.confirmedAmmoRoutingSession).toBeUndefined();
-    expect(checkout.state.customerAddressSelection).toBeUndefined();
-    expect(checkout.state.selectedFFL).toBeNull();
-    expect(checkout.state.shippingOrderCommentDraft).toBeUndefined();
-    expect(checkout.state.requiresShippingCommentConfirmation).toBe(true);
-    expect(checkout.state.isResolvingFflShipping).toBe(false);
-  });
-
-  it('forces an FFL checkout back to Shipping while comment confirmation is required', () => {
-    const { checkout, props } = makeCheckout();
-    const navigateToStep = jest.fn();
-    props.steps = [
-      { isComplete: true, isActive: false, type: CheckoutStepType.Customer },
-      { isComplete: true, isActive: false, type: CheckoutStepType.Shipping },
-      { isComplete: true, isActive: false, type: CheckoutStepType.Billing },
-      { isComplete: false, isActive: true, type: CheckoutStepType.Payment },
-    ];
-    (checkout as any).navigateToStep = navigateToStep;
-    (checkout as any).isFflRelatedCart = true;
-    checkout.state = {
-      ...checkout.state,
-      requiresShippingCommentConfirmation: true,
-    };
-
-    (checkout as any).navigateToNextIncompleteStep();
-    (checkout as any).handleEditStep(CheckoutStepType.Billing);
-
-    expect(navigateToStep).toHaveBeenNthCalledWith(1, CheckoutStepType.Shipping, undefined);
-    expect(navigateToStep).toHaveBeenNthCalledWith(2, CheckoutStepType.Shipping);
-  });
-
-  it('returns to Shipping when a previously confirmed dealer company is missing at Payment', () => {
-    const { checkout, props, selectors, setConsignments } = makeCheckout();
-    const license = '6-04-123-01-5F-03791';
-    const address = { ...customerAddress, company: `Example dealer - ${license}` };
-    props.cart.lineItems.physicalItems.push({ id: 'dealer-item', quantity: 1 });
-    const consignment = { id: 'dealer', lineItemIds: ['dealer-item'], shippingAddress: address };
-    setConsignments([consignment]);
-    const subject = checkout as any;
-    checkout.state.selectedFFL = { fflID: license };
-    subject.navigateToStep = jest.fn();
-    subject.handleShippingNextStep(false, {
-      address,
-      cartId: props.cart.id,
-      cartSignature: pickupCartSignature(props.cart),
-      customerIdentityKey: 'customer:4',
-      itemIds: ['dealer-item'],
-      license,
+        checkout.setRequestHandler(
+            http.post('*/store-front/api/stores/:store/products/restrictions', () =>
+                ++calls === 1
+                    ? HttpResponse.error()
+                    : HttpResponse.json({ schema_version: 2, restrictions: [] }),
+            ),
+        );
+        renderCheckout(true, true);
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            /delivery options could not load/i,
+        );
+        expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+        await checkout.waitForPaymentStep();
+        expect(calls).toBe(2);
     });
-    expect(() => subject.fflShippingPreflight(selectors())).not.toThrow();
 
-    setConsignments([{ ...consignment, shippingAddress: { ...address, company: 'Example dealer' } }]);
-    expect(() => subject.fflShippingPreflight(selectors())).toThrow('FFL number');
-    expect(subject.navigateToStep).toHaveBeenLastCalledWith(CheckoutStepType.Shipping);
-    expect(checkout.state.requiresShippingCommentConfirmation).toBe(true);
+    it.each([false, true, undefined])(
+        'renders the reachable steps for a guest with enhanced checkout set to %s',
+        async (enhanced) => {
+            renderCheckout(enhanced);
+            await checkout.waitForCustomerStep();
 
-    subject.navigateToStep.mockClear();
-    props.steps = [
-      { type: CheckoutStepType.Customer },
-      { type: CheckoutStepType.Shipping },
-      { type: CheckoutStepType.Billing },
-    ];
-    checkout.state.activeStepType = CheckoutStepType.Billing;
-    subject.handleConsignmentsUpdated(selectors());
-    expect(subject.navigateToStep).toHaveBeenCalledWith(CheckoutStepType.Shipping);
-  });
+            const steps = screen
+                .getAllByRole('heading', { level: 2 })
+                .map((heading) => heading.textContent)
+                .filter((label) =>
+                    ['Customer', 'Shipping', 'Billing', 'Payment'].includes(label || ''),
+                );
 
-  it('keeps wallet checkout out of a potential dealer flow until its shipping is confirmed', () => {
-    const { checkout } = makeCheckout();
-    const subject = checkout as any;
-    checkout.state.hasFflRelatedItems = true;
-    checkout.state.requiresShippingCommentConfirmation = true;
+            expect(steps).toEqual(
+                enhanced
+                    ? ['Customer', 'Shipping', 'Payment']
+                    : ['Customer', 'Shipping', 'Billing', 'Payment'],
+            );
+        },
+    );
 
-    expect(subject.requiresManagedFflShipping()).toBe(true);
-    checkout.state.appendFflToCompanyName = false;
-    expect(subject.requiresManagedFflShipping()).toBe(false);
+    it.each([true, false])(
+        'lets a shopper choose pickup and return to Shipping (enhanced=%s)',
+        async (enhanced) => {
+            checkout.setRequestHandler(
+                http.get('*/store-front/api/stores/:store', () =>
+                    HttpResponse.json({ enable_in_store_pickup: true }),
+                ),
+            );
+            renderCheckout(enhanced, true);
 
-    checkout.state.appendFflToCompanyName = true;
-    subject.handleShippingNextStep(false);
-    expect(subject.requiresManagedFflShipping()).toBe(false);
-  });
+            if (enhanced) {
+                await checkout.waitForPaymentStep();
+            } else {
+                await checkout.waitForBillingStep();
+            }
 
-  it('re-arms confirmation for note edits without requiring another dealer selection', () => {
-    const { checkout } = makeCheckout();
-    (checkout as any).isFflRelatedCart = true;
-    checkout.state = {
-      ...checkout.state,
-      requiresFreshFflSelection: false,
-      requiresShippingCommentConfirmation: false,
-      selectedFFL: { fflID: '6-04-123-01-5F-03791' },
-    };
+            const heading = screen.getByRole('heading', { name: 'Shipping' });
+            const shipping = screen
+                .getAllByRole('listitem')
+                .find(
+                    (item) => within(item).queryByRole('heading', { name: 'Shipping' }) === heading,
+                );
 
-    (checkout as any).setShippingOrderCommentDraft('Call first');
+            if (!shipping) {
+                throw new Error('Missing Shipping step');
+            }
 
-    expect(checkout.state.shippingOrderCommentDraft).toBe('Call first');
-    expect(checkout.state.requiresShippingCommentConfirmation).toBe(true);
-    expect(checkout.state.requiresFreshFflSelection).toBe(false);
-  });
+            await userEvent.click(within(shipping).getByRole('button', { name: /edit/i }));
+            await userEvent.click(await screen.findByLabelText('Pick up in store'));
+            expect(await screen.findByTestId('pickup-shipping-form')).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+            await userEvent.click(await screen.findByLabelText('Ship my order'));
+            await checkout.waitForShippingStep();
+            expect(screen.queryByTestId('pickup-shipping-form')).not.toBeInTheDocument();
+        },
+    );
 
-  it('clears only the comment gate after current Shipping confirmation succeeds', () => {
-    const { checkout } = makeCheckout();
-    const navigateToStep = jest.fn();
-    (checkout as any).navigateToStep = navigateToStep;
-    checkout.state = {
-      ...checkout.state,
-      requiresFreshFflSelection: true,
-      requiresShippingCommentConfirmation: true,
-      shippingOrderCommentDraft: '',
-    };
+    it.each([true, false, undefined])(
+        'keeps restored dealer shipping active until Continue and opens the reachable step (enhanced=%s)',
+        async (enhanced) => {
+            const { billingWrites } = renderCheckout(enhanced, true, true);
 
-    (checkout as any).handleShippingNextStep(false);
+            await userEvent.click(await screen.findByRole('button', { name: 'Select dealer' }));
+            expect(screen.queryByRole('button', { name: /place order/i })).not.toBeInTheDocument();
+            await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(checkout.state.requiresFreshFflSelection).toBe(false);
-    expect(checkout.state.requiresShippingCommentConfirmation).toBe(false);
-    expect(checkout.state.shippingOrderCommentDraft).toBe('');
-    expect(navigateToStep).toHaveBeenCalledWith(CheckoutStepType.Billing);
-  });
+            if (enhanced) {
+                await checkout.waitForPaymentStep();
+                expect(screen.queryByRole('heading', { name: 'Billing' })).not.toBeInTheDocument();
+                expect(
+                    screen.queryByLabelText(/same as shipping address/i),
+                ).not.toBeInTheDocument();
+            } else {
+                await checkout.waitForBillingStep();
+            }
+
+            // The SDK may initialize tax country and retain the shopper email.
+            for (const update of billingWrites) {
+                expect(update).not.toHaveProperty('address1');
+                expect(update).not.toHaveProperty('company');
+                expect(update).not.toHaveProperty('email', '');
+            }
+        },
+    );
+
+    it.each([true, false])(
+        'returns to the right step after editing a restored shipment (enhanced=%s)',
+        async (enhanced) => {
+            const { billingWrites } = renderCheckout(enhanced, true);
+
+            if (enhanced) {
+                await checkout.waitForPaymentStep();
+                await userEvent.click(screen.getByLabelText(/same as shipping address/i));
+            } else {
+                await checkout.waitForBillingStep();
+            }
+
+            const shipping = screen
+                .getAllByRole('listitem')
+                .find((item) => within(item).queryByRole('heading', { name: 'Shipping' }));
+
+            if (!shipping) {
+                throw new Error('Shipping step missing');
+            }
+
+            await userEvent.click(within(shipping).getByRole('button', { name: /edit/i }));
+            await checkout.waitForShippingStep();
+
+            if (!enhanced) {
+                const checkbox = screen.getByLabelText(/billing address is the same/i);
+
+                if (checkbox instanceof HTMLInputElement && checkbox.checked) {
+                    await userEvent.click(checkbox);
+                }
+            }
+
+            await userEvent.click(
+                screen.getByRole('button', {
+                    name: enhanced ? /continue to payment/i : /^continue$/i,
+                }),
+            );
+
+            if (enhanced) {
+                await checkout.waitForPaymentStep();
+                expect(screen.queryByRole('heading', { name: 'Billing' })).not.toBeInTheDocument();
+                expect(screen.getByLabelText(/same as shipping address/i)).not.toBeChecked();
+            } else {
+                await checkout.waitForBillingStep();
+                expect(screen.getByRole('heading', { name: 'Billing' })).toBeInTheDocument();
+                expect(
+                    screen.queryByRole('button', { name: /place order/i }),
+                ).not.toBeInTheDocument();
+            }
+
+            for (const update of billingWrites) {
+                expect(update).not.toHaveProperty('address1');
+                expect(update).not.toHaveProperty('email', '');
+            }
+        },
+    );
 });

@@ -1,33 +1,50 @@
 import '@testing-library/jest-dom';
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
-    PaymentInitializeOptions,
-    PaymentMethod,
+    type HostedInstrument,
+    type PaymentInitializeOptions,
+    type PaymentMethod,
 } from '@bigcommerce/checkout-sdk';
+import {
+    createGooglePayAdyenV2PaymentStrategy,
+    createGooglePayAdyenV3PaymentStrategy,
+    createGooglePayAuthorizeNetPaymentStrategy,
+    createGooglePayBigCommercePaymentsPaymentStrategy,
+    createGooglePayBraintreePaymentStrategy,
+    createGooglePayCheckoutComPaymentStrategy,
+    createGooglePayCybersourcePaymentStrategy,
+    createGooglePayOrbitalPaymentStrategy,
+    createGooglePayPPCPPaymentStrategy,
+    createGooglePayStripePaymentStrategy,
+    createGooglePayTdOnlineMartPaymentStrategy,
+    createGooglePayWorldpayAccessPaymentStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/google-pay';
 import { Formik } from 'formik';
 import each from 'jest-each';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
-    getPaymentMethodName,
+    LocaleContext,
+    type LocaleContextType,
     PaymentFormContext,
-    PaymentFormService,
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
+import {
+    getPaymentMethodName,
     PaymentMethodId,
-    PaymentMethodProps,
+    type PaymentMethodProps,
     PaymentMethodType,
 } from '@bigcommerce/checkout/payment-integration-api';
 import {
     getAddress,
     getCheckout,
+    getCheckoutPayment,
+    getCustomer,
     getPaymentFormServiceMock,
     getPaymentMethod,
     getStoreConfig,
@@ -93,74 +110,149 @@ describe('when using Google Pay payment', () => {
         );
     });
 
-    it('initializes payment method when component mounts', () => {
-        render(<GooglePayPaymentMethodTest {...defaultProps} />);
+    describe('when payment is already selected at mount (wallet button flow)', () => {
+        beforeEach(() => {
+            // The wallet button branch only renders when Google Pay was already
+            // selected at mount time, so reflect the current method id in checkout.
+            jest.spyOn(checkoutState.data, 'getCheckout').mockImplementation(() => ({
+                ...getCheckout(),
+                payments: [{ ...getCheckoutPayment(), providerId: method.id }],
+            }));
+        });
 
-        expect(checkoutService.initializePayment).toHaveBeenCalled();
-    });
+        describe('save payment method checkbox', () => {
+            const SAVE_LABEL = 'Save this card for future transactions';
 
-    it('renders Visa Checkout as wallet button method', () => {
-        render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
+            beforeEach(() => {
+                method.id = PaymentMethodId.StripeOCSGooglePay;
+                method.config = { ...method.config, isVaultingEnabled: true };
+                jest.spyOn(checkoutState.data, 'getCustomer').mockReturnValue(getCustomer());
+            });
 
-        expect(
-            screen.getByText(
-                defaultProps.language.translate('remote.sign_in_action', {
-                    providerName: getPaymentMethodName(defaultProps.language)(defaultProps.method),
+            it('renders the vaulting fields below the payment details', () => {
+                const { container } = render(
+                    <GooglePayPaymentMethodTest {...defaultProps} method={method} />,
+                );
+
+                // querySelectorAll returns nodes in document order
+                const sections = Array.from(
+                    container.querySelectorAll(
+                        '.paymentMethod--walletButton, .form-fieldset--storedInstrument',
+                    ),
+                );
+
+                expect(sections).toHaveLength(2);
+                expect(sections[0]).toHaveClass('paymentMethod--walletButton');
+                expect(sections[1]).toHaveClass('form-fieldset--storedInstrument');
+            });
+
+            it('renders the checkbox for a Stripe provider', () => {
+                render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
+
+                expect(screen.getByLabelText(SAVE_LABEL)).toBeInTheDocument();
+            });
+
+            it('reports the shopper choice to the SDK when the shopper swaps cards', () => {
+                (paymentForm.getFieldValue as jest.Mock).mockReturnValue(true);
+
+                render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
+
+                const initializeOptions = (checkoutService.initializePayment as jest.Mock).mock
+                    .calls[0][0] as Record<string, { getFieldsValues(): HostedInstrument }>;
+
+                expect(
+                    initializeOptions[PaymentMethodId.StripeOCSGooglePay].getFieldsValues(),
+                ).toEqual({ shouldSaveInstrument: true });
+                expect(paymentForm.getFieldValue).toHaveBeenCalledWith('shouldSaveInstrument');
+            });
+        });
+
+        it('initializes payment method when component mounts', () => {
+            render(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            expect(checkoutService.initializePayment).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    integrations: [
+                        createGooglePayAdyenV2PaymentStrategy,
+                        createGooglePayAdyenV3PaymentStrategy,
+                        createGooglePayAuthorizeNetPaymentStrategy,
+                        createGooglePayCheckoutComPaymentStrategy,
+                        createGooglePayCybersourcePaymentStrategy,
+                        createGooglePayOrbitalPaymentStrategy,
+                        createGooglePayStripePaymentStrategy,
+                        createGooglePayWorldpayAccessPaymentStrategy,
+                        createGooglePayBraintreePaymentStrategy,
+                        createGooglePayPPCPPaymentStrategy,
+                        createGooglePayBigCommercePaymentsPaymentStrategy,
+                        createGooglePayTdOnlineMartPaymentStrategy,
+                    ],
                 }),
-            ),
-        ).toBeInTheDocument();
-    });
+            );
+        });
 
-    each([
-        PaymentMethodId.AdyenV2GooglePay,
-        PaymentMethodId.AdyenV3GooglePay,
-        PaymentMethodId.AuthorizeNetGooglePay,
-        PaymentMethodId.BNZGooglePay,
-        PaymentMethodId.BraintreeGooglePay,
-        PaymentMethodId.PayPalCommerceGooglePay,
-        PaymentMethodId.CheckoutcomGooglePay,
-        PaymentMethodId.CybersourceV2GooglePay,
-        PaymentMethodId.OrbitalGooglePay,
-        PaymentMethodId.StripeGooglePay,
-        PaymentMethodId.StripeUPEGooglePay,
-        PaymentMethodId.WorldpayAccessGooglePay,
-        GooglePayPaymentMethodId.TdOnlineMartGooglePay,
-    ]).it('initializes %s with required config', (id: PaymentMethodId) => {
-        method.id = id;
+        it('renders Google Pay as a wallet button method', () => {
+            render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
 
-        render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
+            expect(
+                screen.getByText(
+                    defaultProps.language.translate('remote.sign_out_action', {
+                        providerName: getPaymentMethodName(defaultProps.language)(
+                            defaultProps.method,
+                        ),
+                    }),
+                ),
+            ).toBeInTheDocument();
+        });
 
-        expect(checkoutService.initializePayment).toHaveBeenCalledWith(
-            expect.objectContaining({
-                methodId: id,
-                gatewayId: method.gateway,
-                [id]: {
-                    walletButton: 'walletButton',
-                    onError: defaultProps.onUnhandledError,
+        each([
+            PaymentMethodId.AdyenV2GooglePay,
+            PaymentMethodId.AdyenV3GooglePay,
+            PaymentMethodId.AuthorizeNetGooglePay,
+            PaymentMethodId.BNZGooglePay,
+            PaymentMethodId.BraintreeGooglePay,
+            PaymentMethodId.PayPalCommerceGooglePay,
+            PaymentMethodId.CheckoutcomGooglePay,
+            PaymentMethodId.CybersourceV2GooglePay,
+            PaymentMethodId.OrbitalGooglePay,
+            PaymentMethodId.StripeGooglePay,
+            PaymentMethodId.StripeUPEGooglePay,
+            PaymentMethodId.WorldpayAccessGooglePay,
+            GooglePayPaymentMethodId.tdOnlineMartGooglePay,
+        ]).it('initializes with required config', (id: PaymentMethodId) => {
+            method.id = id;
 
-                    onPaymentSelect: expect.any(Function),
-                },
-            }),
-        );
-    });
+            render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
 
-    each([
-        GooglePayPaymentMethodId.AdyenV2GooglePay,
-        GooglePayPaymentMethodId.AdyenV3GooglePay,
-        GooglePayPaymentMethodId.AuthorizeNetGooglePay,
-        GooglePayPaymentMethodId.BNZGooglePay,
-        GooglePayPaymentMethodId.BraintreeGooglePay,
-        GooglePayPaymentMethodId.PayPalCommerceGooglePay,
-        GooglePayPaymentMethodId.CheckoutcomGooglePay,
-        GooglePayPaymentMethodId.CybersourceV2GooglePay,
-        GooglePayPaymentMethodId.OrbitalGooglePay,
-        GooglePayPaymentMethodId.StripeGooglePay,
-        GooglePayPaymentMethodId.StripeUPEGooglePay,
-        GooglePayPaymentMethodId.WorldpayAccessGooglePay,
-        GooglePayPaymentMethodId.TdOnlineMartGooglePay,
-    ]).it(
-        'reinitializes method once payment option is selected',
-        async (id: GooglePayPaymentMethodId) => {
+            expect(checkoutService.initializePayment).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    methodId: id,
+                    gatewayId: method.gateway,
+                    [id]: {
+                        walletButton: 'walletButton',
+                        onError: defaultProps.onUnhandledError,
+                        loadingContainerId: 'checkout-app',
+                        onPaymentSelect: expect.any(Function),
+                    },
+                }),
+            );
+        });
+
+        each([
+            GooglePayPaymentMethodId.adyenV2GooglePay,
+            GooglePayPaymentMethodId.adyenV3GooglePay,
+            GooglePayPaymentMethodId.authorizeNetGooglePay,
+            GooglePayPaymentMethodId.bnzGooglePay,
+            GooglePayPaymentMethodId.braintreeGooglePay,
+            GooglePayPaymentMethodId.payPalCommerceGooglePay,
+            GooglePayPaymentMethodId.bigcommercePaymentsGooglePay,
+            GooglePayPaymentMethodId.checkoutcomGooglePay,
+            GooglePayPaymentMethodId.cybersourceV2GooglePay,
+            GooglePayPaymentMethodId.orbitalGooglePay,
+            GooglePayPaymentMethodId.stripeGooglePay,
+            GooglePayPaymentMethodId.stripeUPEGooglePay,
+            GooglePayPaymentMethodId.worldpayAccessGooglePay,
+            GooglePayPaymentMethodId.tdOnlineMartGooglePay,
+        ]).it('reinitializes method once payment option is selected', async (id: string) => {
             method.id = id;
             render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
 
@@ -172,7 +264,8 @@ describe('when using Google Pay payment', () => {
 
             options.googlepaybraintree!.onPaymentSelect!();
 
-            options[id]!.onPaymentSelect!();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (options as Record<string, any>)[id]!.onPaymentSelect!();
 
             await new Promise((resolve) => process.nextTick(resolve));
 
@@ -186,26 +279,24 @@ describe('when using Google Pay payment', () => {
                     [method.id]: expect.any(Object),
                 }),
             );
-        },
-    );
+        });
 
-    each([
-        GooglePayPaymentMethodId.AdyenV2GooglePay,
-        GooglePayPaymentMethodId.AdyenV3GooglePay,
-        GooglePayPaymentMethodId.AuthorizeNetGooglePay,
-        GooglePayPaymentMethodId.BNZGooglePay,
-        GooglePayPaymentMethodId.BraintreeGooglePay,
-        GooglePayPaymentMethodId.PayPalCommerceGooglePay,
-        GooglePayPaymentMethodId.CheckoutcomGooglePay,
-        GooglePayPaymentMethodId.CybersourceV2GooglePay,
-        GooglePayPaymentMethodId.OrbitalGooglePay,
-        GooglePayPaymentMethodId.StripeGooglePay,
-        GooglePayPaymentMethodId.StripeUPEGooglePay,
-        GooglePayPaymentMethodId.WorldpayAccessGooglePay,
-        GooglePayPaymentMethodId.TdOnlineMartGooglePay,
-    ]).it(
-        'catches error during component reinitialization',
-        async (id: GooglePayPaymentMethodId) => {
+        each([
+            GooglePayPaymentMethodId.adyenV2GooglePay,
+            GooglePayPaymentMethodId.adyenV3GooglePay,
+            GooglePayPaymentMethodId.authorizeNetGooglePay,
+            GooglePayPaymentMethodId.bnzGooglePay,
+            GooglePayPaymentMethodId.braintreeGooglePay,
+            GooglePayPaymentMethodId.payPalCommerceGooglePay,
+            GooglePayPaymentMethodId.bigcommercePaymentsGooglePay,
+            GooglePayPaymentMethodId.checkoutcomGooglePay,
+            GooglePayPaymentMethodId.cybersourceV2GooglePay,
+            GooglePayPaymentMethodId.orbitalGooglePay,
+            GooglePayPaymentMethodId.stripeGooglePay,
+            GooglePayPaymentMethodId.stripeUPEGooglePay,
+            GooglePayPaymentMethodId.worldpayAccessGooglePay,
+            GooglePayPaymentMethodId.tdOnlineMartGooglePay,
+        ]).it('catches error during component reinitialization', async (id: string) => {
             method.id = id;
             render(<GooglePayPaymentMethodTest {...defaultProps} method={method} />);
             jest.spyOn(checkoutService, 'initializePayment').mockImplementation(() =>
@@ -216,7 +307,8 @@ describe('when using Google Pay payment', () => {
                 checkoutService.initializePayment as jest.Mock
             ).mock.calls[0][0];
 
-            options[id]!.onPaymentSelect!();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (options as Record<string, any>)[id]!.onPaymentSelect!();
 
             await new Promise((resolve) => process.nextTick(resolve));
 
@@ -232,6 +324,78 @@ describe('when using Google Pay payment', () => {
             );
 
             expect(defaultProps.onUnhandledError).toHaveBeenCalled();
-        },
-    );
+        });
+    });
+
+    describe('when payment is not selected at mount (Direct Pay flow)', () => {
+        it('does not render the wallet button', () => {
+            render(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            expect(
+                screen.queryByText(
+                    defaultProps.language.translate('remote.sign_in_action', {
+                        providerName: getPaymentMethodName(defaultProps.language)(
+                            defaultProps.method,
+                        ),
+                    }),
+                ),
+            ).not.toBeInTheDocument();
+        });
+
+        it('renders the Direct Pay branch so the SDK can inject the branded button', () => {
+            render(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            // GooglePayPaymentMethodComponent renders null, but hides the Place Order button
+            // on mount so the SDK can inject the Google Pay button into the container.
+            expect(paymentForm.hidePaymentSubmitButton).toHaveBeenCalledWith(method, true);
+        });
+
+        it('keeps the Direct Pay component when checkout.payments is updated mid-flow', () => {
+            jest.spyOn(checkoutState.data, 'getCheckout').mockReturnValue(getCheckout());
+
+            const { rerender } = render(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            jest.spyOn(checkoutState.data, 'getCheckout').mockReturnValue({
+                ...getCheckout(),
+                payments: [{ ...getCheckoutPayment(), providerId: method.id }],
+            });
+
+            rerender(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            expect(
+                screen.queryByText(
+                    defaultProps.language.translate('remote.sign_in_action', {
+                        providerName: getPaymentMethodName(defaultProps.language)(
+                            defaultProps.method,
+                        ),
+                    }),
+                ),
+            ).not.toBeInTheDocument();
+
+            expect(paymentForm.hidePaymentSubmitButton).not.toHaveBeenCalledWith(method, false);
+        });
+    });
+
+    describe('when payment is already selected (Express Entry flow)', () => {
+        beforeEach(() => {
+            jest.spyOn(checkoutState.data, 'getCheckout').mockReturnValue({
+                ...getCheckout(),
+                payments: [{ ...getCheckoutPayment(), providerId: method.id }],
+            });
+        });
+
+        it('renders the wallet UI with a sign-out option', () => {
+            render(<GooglePayPaymentMethodTest {...defaultProps} />);
+
+            expect(
+                screen.getByText(
+                    defaultProps.language.translate('remote.sign_out_action', {
+                        providerName: getPaymentMethodName(defaultProps.language)(
+                            defaultProps.method,
+                        ),
+                    }),
+                ),
+            ).toBeInTheDocument();
+        });
+    });
 });

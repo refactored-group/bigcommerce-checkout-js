@@ -1,37 +1,50 @@
-import { ExtensionRegion } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent } from 'react';
+import { ExtensionRegion } from '@bigcommerce/checkout-sdk/essential';
+import React, { type FunctionComponent } from 'react';
 
 import { Extension } from '@bigcommerce/checkout/checkout-extension';
+import { useThemeContext } from '@bigcommerce/checkout/contexts';
 import { TranslatedString } from '@bigcommerce/checkout/locale';
+import {
+    Alert,
+    AlertType,
+    Button,
+    ButtonVariant,
+    Fieldset,
+    Legend,
+} from '@bigcommerce/checkout/ui';
 
 import { OrderComments } from '../orderComments';
-import { Alert, AlertType } from '../ui/alert';
-import { Button, ButtonVariant } from '../ui/button';
-import { Fieldset, Legend } from '../ui/form';
 
+import { ShippingExpectationMessage } from './ShippingExpectationMessage';
 import { ShippingOptions } from './shippingOption';
 
 export interface ShippingFormFooterProps {
     cartHasChanged: boolean;
+    defaultShippingExpectationMessage?: string;
     isMultiShippingMode: boolean;
     shouldShowOrderComments: boolean;
+    onOrderCommentChange?(value: string): void;
     shouldShowShippingOptions?: boolean;
     shouldDisableSubmit: boolean;
     isInitialValueLoaded: boolean;
     isLoading: boolean;
-    onOrderCommentChange?(value: string): void;
+    shippingFormRenderTimestamp?: number;
 }
 
 const ShippingFormFooter: FunctionComponent<ShippingFormFooterProps> = ({
     cartHasChanged,
+    defaultShippingExpectationMessage,
     isMultiShippingMode,
     shouldShowOrderComments,
+    onOrderCommentChange,
     shouldShowShippingOptions = true,
     shouldDisableSubmit,
     isInitialValueLoaded,
     isLoading,
-    onOrderCommentChange,
+    shippingFormRenderTimestamp,
 }) => {
+    const { enhancedThemeV1 } = useThemeContext();
+
     return (
         <>
             <Extension region={ExtensionRegion.ShippingShippingAddressFormAfter} />
@@ -40,8 +53,15 @@ const ShippingFormFooter: FunctionComponent<ShippingFormFooterProps> = ({
                 legend={
                     <>
                         <Legend>
-                            <TranslatedString id="shipping.shipping_method_label" />
+                            <TranslatedString
+                                id={
+                                    enhancedThemeV1
+                                        ? 'shipping.shipping_method_label_v2'
+                                        : 'shipping.shipping_method_label'
+                                }
+                            />
                         </Legend>
+                        <ShippingExpectationMessage message={defaultShippingExpectationMessage} />
 
                         {cartHasChanged && (
                             <Alert type={AlertType.Error}>
@@ -57,23 +77,29 @@ const ShippingFormFooter: FunctionComponent<ShippingFormFooterProps> = ({
                     isInitialValueLoaded={isInitialValueLoaded}
                     isMultiShippingMode={isMultiShippingMode}
                     isUpdatingAddress={isLoading}
+                    shippingFormRenderTimestamp={shippingFormRenderTimestamp}
                     shouldShowShippingOptions={shouldShowShippingOptions}
                 />
             </Fieldset>
 
-            {shouldShowOrderComments && (
-                <OrderComments disabled={isLoading} onChange={onOrderCommentChange} />
-            )}
+            {shouldShowOrderComments && <OrderComments onChange={onOrderCommentChange} />}
 
             <div className="form-actions">
                 <Button
+                    className="body-bold"
                     disabled={shouldDisableSubmit}
                     id="checkout-shipping-continue"
                     isLoading={isLoading}
                     type="submit"
                     variant={ButtonVariant.Primary}
                 >
-                    <TranslatedString id="common.continue_action" />
+                    <TranslatedString
+                        id={
+                            enhancedThemeV1
+                                ? 'common.continue_to_payment_action'
+                                : 'common.continue_action'
+                        }
+                    />
                 </Button>
             </div>
         </>

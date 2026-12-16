@@ -1,21 +1,31 @@
-import React, { FunctionComponent, memo } from 'react';
+import React, { type FunctionComponent, memo } from 'react';
 
 import { withCheckout } from '../checkout';
 import OrderSummaryDrawer from '../order/OrderSummaryDrawer';
 
-import { WithCheckoutCartSummaryProps } from './CartSummary';
-import EditLink from './EditLink';
+import { CartHeaderLink } from './CartHeaderLink';
+import { type WithCheckoutCartSummaryProps } from './CartSummary';
 import mapToCartSummaryProps from './mapToCartSummaryProps';
 import withRedeemable from './withRedeemable';
 
-const CartSummaryDrawer: FunctionComponent<WithCheckoutCartSummaryProps> = ({
-    cartUrl,
-    ...props
-}) =>
-    withRedeemable(OrderSummaryDrawer)({
+const CartSummaryDrawer: FunctionComponent<
+    WithCheckoutCartSummaryProps & {
+        isMultiShippingMode: boolean;
+    }
+> = ({ cartUrl, isMultiShippingMode, isBuyNowCart, ...props }) => {
+    return withRedeemable(OrderSummaryDrawer)({
         ...props,
+        isBuyNowCart,
         cartUrl,
-        headerLink: <EditLink className="modal-header-link cart-modal-link" url={cartUrl} />,
+        headerLink: (
+            <CartHeaderLink
+                cartUrl={cartUrl}
+                className="modal-header-link cart-modal-link"
+                isBuyNowCart={isBuyNowCart}
+                isMultiShippingMode={isMultiShippingMode}
+            />
+        ),
     });
+};
 
 export default withCheckout(mapToCartSummaryProps)(memo(CartSummaryDrawer));

@@ -1,15 +1,15 @@
-import { FormikContext } from 'formik';
+import { type FormikContextType } from 'formik';
 
 import {
-    PaymentFormService,
-    PaymentFormValues,
+    type PaymentFormService,
+    type PaymentFormValues,
 } from '@bigcommerce/checkout/payment-integration-api';
-import { FormContextType } from '@bigcommerce/checkout/ui';
+import { type FormContextType } from '@bigcommerce/checkout/ui';
 
-import { PaymentContextProps } from './PaymentContext';
+import { type PaymentContextProps } from './PaymentContext';
 
 export default function createPaymentFormService(
-    formikContext: FormikContext<PaymentFormValues>,
+    formikContext: FormikContextType<PaymentFormValues>,
     formContext: FormContextType,
     paymentContext: PaymentContextProps,
 ): PaymentFormService {
@@ -17,19 +17,27 @@ export default function createPaymentFormService(
 
     const { isSubmitted, setSubmitted } = formContext;
 
-    const { disableSubmit, setSubmit, setValidationSchema, hidePaymentSubmitButton } =
-        paymentContext;
+    const {
+        disableSubmit,
+        ensureBillingAddressSaved,
+        setSubmit,
+        setValidationSchema,
+        hidePaymentSubmitButton,
+    } = paymentContext;
 
     const getFieldValue = <T>(key: string): T | unknown => values[key];
 
     return {
         disableSubmit,
+        ensureBillingAddressSaved: ensureBillingAddressSaved
+            ? () => ensureBillingAddressSaved(values.paymentProviderRadio)
+            : undefined,
         getFieldValue,
         getFormValues: () => values,
         hidePaymentSubmitButton,
         isSubmitted: () => isSubmitted,
-        setFieldTouched,
-        setFieldValue,
+        setFieldTouched: setFieldTouched as PaymentFormService['setFieldTouched'],
+        setFieldValue: setFieldValue as PaymentFormService['setFieldValue'],
         setSubmit,
         setSubmitted,
         setValidationSchema,

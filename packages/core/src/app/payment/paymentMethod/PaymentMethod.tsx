@@ -1,34 +1,32 @@
 import {
-    CheckoutSelectors,
-    CustomerInitializeOptions,
-    CustomerRequestOptions,
-    PaymentInitializeOptions,
-    PaymentMethod,
-    PaymentRequestOptions,
+    type CheckoutSelectors,
+    type CustomerInitializeOptions,
+    type CustomerRequestOptions,
+    type PaymentInitializeOptions,
+    type PaymentMethod,
+    type PaymentRequestOptions,
 } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, memo } from 'react';
+import { createNoPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/no-payment';
+import React, { type FunctionComponent, lazy, memo, Suspense } from 'react';
 
-import { CheckoutContextProps } from '@bigcommerce/checkout/payment-integration-api';
+import { type CheckoutContextProps } from '@bigcommerce/checkout/contexts';
+import { CaptureMessageComponent } from '@bigcommerce/checkout/payment-integration-api';
 
 import { withCheckout } from '../../checkout';
 
-import AmazonPayV2PaymentMethod from './AmazonPayV2PaymentMethod';
-import BraintreeCreditCardPaymentMethod from './BraintreeCreditCardPaymentMethod';
-import CCAvenueMarsPaymentMethod from './CCAvenueMarsPaymentMethod';
-import HostedCreditCardPaymentMethod from './HostedCreditCardPaymentMethod';
-import HostedPaymentMethod from './HostedPaymentMethod';
-import MasterpassPaymentMethod from './MasterpassPaymentMethod';
-import MonerisPaymentMethod from './MonerisPaymentMethod';
-import OpyPaymentMethod from './OpyPaymentMethod';
+const HostedCreditCardPaymentMethod = lazy(
+    () =>
+        import(
+            /* webpackChunkName: "hosted-credit-card-payment-method" */ './HostedCreditCardPaymentMethod'
+        ),
+);
+const HostedPaymentMethod = lazy(
+    () => import(/* webpackChunkName: "hosted-payment-method" */ './HostedPaymentMethod'),
+);
+
 import PaymentMethodId from './PaymentMethodId';
 import PaymentMethodProviderType from './PaymentMethodProviderType';
 import PaymentMethodType from './PaymentMethodType';
-import PaypalCommerceCreditCardPaymentMethod from './PaypalCommerceCreditCardPaymentMethod';
-import PaypalExpressPaymentMethod from './PaypalExpressPaymentMethod';
-import PaypalPaymentsProPaymentMethod from './PaypalPaymentsProPaymentMethod';
-import PPSDKPaymentMethod from './PPSDKPaymentMethod';
-import SquarePaymentMethod from './SquarePaymentMethod';
-import WorldpayCreditCardPaymentMethod from './WorldpayCreditCardPaymentMethod';
 
 export interface PaymentMethodProps {
     method: PaymentMethod;
@@ -46,6 +44,20 @@ export interface WithCheckoutPaymentMethodProps {
     initializePayment(options: PaymentInitializeOptions): Promise<CheckoutSelectors>;
 }
 
+const KNOWN_API_METHOD_IDS = new Set([
+    'cybersourcev2',
+    'bigpaypay',
+    'usaepay',
+    'googlepay',
+    'orbital',
+    'stripe',
+    'firstdatae4v14',
+    'cybersource',
+    'elavon',
+    'bnz',
+    'vantivcore',
+]);
+
 /**
  * If possible, try to avoid having components that are specific to a specific
  * payment provider or method. Instead, try to generalise the requirements and
@@ -55,89 +67,23 @@ export interface WithCheckoutPaymentMethodProps {
  * the purpose of configuring a general-purpose component in order to fulfill
  * its specific product or technical requirements.
  */
-// tslint:disable:cyclomatic-complexity
 const PaymentMethodComponent: FunctionComponent<
     PaymentMethodProps & WithCheckoutPaymentMethodProps
 > = (props) => {
     const { method } = props;
 
-    if (method.type === PaymentMethodProviderType.PPSDK) {
-        return <PPSDKPaymentMethod {...props} />;
+    if (method.id === PaymentMethodId.Humm || method.type === PaymentMethodProviderType.Hosted) {
+        const sentryMessage = `DataHostedPaymentMethod Hosted/Humm gateway=${method.gateway} id=${method.id} type=${method.type}`;
+
+        return (
+            <>
+                <CaptureMessageComponent message={sentryMessage} />
+                <Suspense>
+                    <HostedPaymentMethod {...props} />
+                </Suspense>
+            </>
+        );
     }
-
-
-    if (method.id === PaymentMethodId.SquareV2) {
-        return <SquarePaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.AmazonPay) {
-        return <AmazonPayV2PaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.CCAvenueMars) {
-        return <CCAvenueMarsPaymentMethod {...props} />;
-    }
-
-    if (method.gateway === PaymentMethodId.Checkoutcom) {
-        if (method.id === 'credit_card' || method.id === 'card') {
-            return <HostedCreditCardPaymentMethod {...props} />;
-        }
-
-
-        return <HostedPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.Masterpass) {
-        return <MasterpassPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.Braintree) {
-        return <BraintreeCreditCardPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.PaypalCommerceCreditCards) {
-        return <PaypalCommerceCreditCardPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.PaypalExpress) {
-        return <PaypalExpressPaymentMethod {...props} />;
-    }
-
-    if (
-        method.type !== PaymentMethodProviderType.Hosted &&
-        method.id === PaymentMethodId.PaypalPaymentsPro
-    ) {
-        return <PaypalPaymentsProPaymentMethod {...props} />;
-    }
-    
-    if (method.id === PaymentMethodId.Moneris) {
-        return <MonerisPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.WorldpayAccess) {
-        return <WorldpayCreditCardPaymentMethod {...props} />;
-    }
-
-    if (
-        method.gateway === PaymentMethodId.Afterpay ||
-        method.gateway === PaymentMethodId.Clearpay ||
-        method.id === PaymentMethodId.BraintreeVenmo ||
-        method.id === PaymentMethodId.Humm ||
-        method.id === PaymentMethodId.Laybuy ||
-        method.id === PaymentMethodId.Quadpay ||
-        method.id === PaymentMethodId.Sezzle ||
-        method.id === PaymentMethodId.Zip ||
-        method.method === PaymentMethodType.Paypal ||
-        method.method === PaymentMethodType.PaypalCredit ||
-        method.type === PaymentMethodProviderType.Hosted
-    ) {
-        return <HostedPaymentMethod {...props} />;
-    }
-
-    if (method.id === PaymentMethodId.Opy) {
-        return <OpyPaymentMethod {...props} />;
-    }
-
 
     // NOTE: Some payment methods have `method` as `credit-card` but they are
     // actually not. Therefore, as a workaround, we are doing the following
@@ -146,7 +92,23 @@ const PaymentMethodComponent: FunctionComponent<
         method.method === PaymentMethodType.CreditCard ||
         method.type === PaymentMethodProviderType.Api
     ) {
-        return <HostedCreditCardPaymentMethod {...props} />;
+        const isKnownMethod =
+            method.gateway === null &&
+            method.type === PaymentMethodProviderType.Api &&
+            KNOWN_API_METHOD_IDS.has(method.id);
+
+        const sentryMessage = isKnownMethod
+            ? ''
+            : `DataHostedCreditCardPaymentMethod gateway=${method.gateway} id=${method.id} type=${method.type}`;
+
+        return (
+            <>
+                <CaptureMessageComponent message={sentryMessage} />
+                <Suspense>
+                    <HostedCreditCardPaymentMethod {...props} />
+                </Suspense>
+            </>
+        );
     }
 
     return null;
@@ -164,7 +126,17 @@ function mapToWithCheckoutPaymentMethodProps(
         deinitializeCustomer: checkoutService.deinitializeCustomer,
         deinitializePayment: checkoutService.deinitializePayment,
         initializeCustomer: checkoutService.initializeCustomer,
-        initializePayment: checkoutService.initializePayment,
+        initializePayment: (options) => {
+            return checkoutService.initializePayment({
+                ...options,
+                integrations: [
+                    ...(options.integrations ?? []),
+                    // The strategies below don’t appear to correspond to any existing component,
+                    // so they are initialized globally at the root level.
+                    createNoPaymentStrategy,
+                ],
+            });
+        },
         isInitializing: isInitializingPayment(method.id),
     };
 }

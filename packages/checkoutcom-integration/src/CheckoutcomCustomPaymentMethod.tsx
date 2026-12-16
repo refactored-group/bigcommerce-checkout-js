@@ -1,17 +1,28 @@
-import React, { FunctionComponent } from 'react';
+import { type PaymentInitializeOptions } from '@bigcommerce/checkout-sdk';
+import {
+    createCheckoutComAPMPaymentStrategy,
+    createCheckoutComCreditCardPaymentStrategy,
+    createCheckoutComFawryPaymentStrategy,
+    createCheckoutComIdealPaymentStrategy,
+    createCheckoutComSepaPaymentStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/checkoutcom-custom';
+import React, { type FunctionComponent, useCallback } from 'react';
 
 import {
     CreditCardPaymentMethodComponent,
-    CreditCardPaymentMethodProps,
+    type CreditCardPaymentMethodProps,
 } from '@bigcommerce/checkout/credit-card-integration';
 import {
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 
 import checkoutcomCustomFormFields, { ccDocumentField } from './CheckoutcomCustomFormFields';
-import { checkoutcomPaymentMethods, getCheckoutcomValidationSchemas } from './checkoutcomFieldsets';
+import {
+    type checkoutcomPaymentMethods,
+    getCheckoutcomValidationSchemas,
+} from './checkoutcomFieldsets';
 import { checkoutcomPaymentMethodsArray } from './checkoutcomFieldsets/getCheckoutcomFieldsetValidationSchemas';
 
 export interface CheckoutcomCustomPaymentMethodProps
@@ -37,6 +48,22 @@ const CheckoutcomCustomPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
     const billingAddress = checkoutState.data.getBillingAddress();
 
+    const initializeCheckoutcomCustomPayment = useCallback(
+        (options: PaymentInitializeOptions) => {
+            return checkoutService.initializePayment({
+                ...options,
+                integrations: [
+                    createCheckoutComAPMPaymentStrategy,
+                    createCheckoutComCreditCardPaymentStrategy,
+                    createCheckoutComFawryPaymentStrategy,
+                    createCheckoutComIdealPaymentStrategy,
+                    createCheckoutComSepaPaymentStrategy,
+                ],
+            });
+        },
+        [checkoutService],
+    );
+
     if (!isCheckoutcomPaymentMethod(checkoutCustomMethod)) {
         return null;
     }
@@ -46,10 +73,11 @@ const CheckoutcomCustomPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
             checkoutService={checkoutService}
             checkoutState={checkoutState}
             deinitializePayment={checkoutService.deinitializePayment}
-            initializePayment={checkoutService.initializePayment}
+            initializePayment={initializeCheckoutcomCustomPayment}
             language={language}
             method={method}
             {...rest}
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
             cardFieldset={<CheckoutcomCustomFieldset debtor={billingAddress!} method={method} />}
             cardValidationSchema={getCheckoutcomValidationSchemas({
                 paymentMethod: checkoutCustomMethod,
@@ -61,12 +89,5 @@ const CheckoutcomCustomPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
 export default toResolvableComponent<PaymentMethodProps, PaymentMethodResolveId>(
     CheckoutcomCustomPaymentMethod,
-    [
-        { gateway: 'checkoutcom', id: 'ideal' },
-        { gateway: 'checkoutcom', id: 'fawry' },
-        { gateway: 'checkoutcom', id: 'oxxo' },
-        { gateway: 'checkoutcom', id: 'boleto' },
-        { gateway: 'checkoutcom', id: 'sepa' },
-        { gateway: 'checkoutcom', id: 'qpay' },
-    ],
+    [{ gateway: 'checkoutcom' }],
 );

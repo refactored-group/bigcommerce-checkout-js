@@ -1,4 +1,4 @@
-import { isApplePayWindow } from "../common/utility";
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
 
 const APPLE_PAY = 'applepay';
 
@@ -6,10 +6,13 @@ const APPLE_PAY = 'applepay';
 export const SUPPORTED_METHODS: string[] = [
     'amazonpay',
     APPLE_PAY,
+    'chasepay',
+    'bigcommerce_payments',
+    'bigcommerce_payments_paylater',
+    'bigcommerce_payments_venmo',
     'braintreevisacheckout',
     'braintreepaypal',
     'braintreepaypalcredit',
-    'masterpass',
     'paypalcommerce',
     'paypalcommercevenmo',
     'paypalcommercecredit',
@@ -26,14 +29,20 @@ export const SUPPORTED_METHODS: string[] = [
     'googlepayworldpayaccess',
     'googlepaypaypalcommerce',
     'googlepaytdonlinemart',
+    'stripeocs',
+    'googlepaystripeocs',
+    'googlepay_bigcommerce_payments',
 ];
 
-export const getSupportedMethodIds = (methodIds: string[]): string[] => {
-    return methodIds.filter((methodId) => {
-        if (methodId === APPLE_PAY && !isApplePayWindow(window)) {
-            return false;
-        }
+export const getSupportedMethodIds = (
+    requestedMethodIds: string[],
+    loadedPaymentMethods: PaymentMethod[] = [],
+): string[] => {
+    const hiddenMethodIds = loadedPaymentMethods
+        .filter((method) => method.initializationData?.isHidden)
+        .map((method) => method.id);
 
-        return SUPPORTED_METHODS.indexOf(methodId) !== -1;
-    });
-}
+    return requestedMethodIds.filter(
+        (methodId) => SUPPORTED_METHODS.includes(methodId) && !hiddenMethodIds.includes(methodId),
+    );
+};

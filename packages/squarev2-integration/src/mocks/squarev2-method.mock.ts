@@ -1,4 +1,4 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
 
 export function getSquareV2(): PaymentMethod {
     return {
@@ -23,5 +23,6 @@ export function getSquareV2(): PaymentMethod {
                 nonce: undefined,
             },
         },
+        skipRedirectConfirmationAlert: false,
     };
 }

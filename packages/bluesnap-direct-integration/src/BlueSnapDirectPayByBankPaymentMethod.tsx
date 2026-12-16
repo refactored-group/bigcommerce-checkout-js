@@ -1,8 +1,9 @@
-import React, { FunctionComponent, useCallback, useEffect } from 'react';
+import { createBlueSnapDirectAPMPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/bluesnap-direct';
+import React, { type FunctionComponent, useCallback, useEffect } from 'react';
 
 import {
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 import { Fieldset, Legend } from '@bigcommerce/checkout/ui';
@@ -27,6 +28,7 @@ const BlueSnapDirectPayByBankPaymentMethod: FunctionComponent<PaymentMethodProps
         await initializePayment({
             gatewayId: method.gateway,
             methodId: method.id,
+            integrations: [createBlueSnapDirectAPMPaymentStrategy],
         });
     }, [initializePayment, language, method, setValidationSchema]);
 

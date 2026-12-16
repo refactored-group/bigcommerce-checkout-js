@@ -1,4 +1,4 @@
-import { StoreConfig } from '@bigcommerce/checkout-sdk';
+import { type StoreConfig } from '@bigcommerce/checkout-sdk';
 
 export function getStoreConfig(): StoreConfig {
     return {
@@ -15,6 +15,7 @@ export function getStoreConfig(): StoreConfig {
             checkoutUserExperienceSettings: {
                 walletButtonsOnTop: false,
                 floatingLabelEnabled: false,
+                enhancedCheckoutThemeV1: false,
             },
             enableOrderComments: true,
             enableTermsAndConditions: false,
@@ -35,12 +36,14 @@ export function getStoreConfig(): StoreConfig {
             isSignInEmailEnabled: false,
             orderTermsAndConditions: '',
             orderTermsAndConditionsLink: '',
+            orderTermsAndConditionsLocation: '',
             orderTermsAndConditionsType: '',
             privacyPolicyUrl: '',
             providerWithCustomCheckout: null,
             shippingQuoteFailedMessage:
                 "Unfortunately one or more items in your cart can't be shipped to your \
             location.Please choose a different delivery address.",
+            shouldRedirectToStorefrontForAuth: false,
             realtimeShippingProviders: ['Fedex', 'UPS', 'USPS'],
             requiresMarketingConsent: false,
             features: {},
@@ -50,6 +53,7 @@ export function getStoreConfig(): StoreConfig {
             code: 'USD',
             decimalPlaces: '2',
             decimalSeparator: '.',
+            isTransactional: true,
             symbolLocation: 'left',
             symbol: '$',
             thousandsSeparator: ',',
@@ -60,15 +64,14 @@ export function getStoreConfig(): StoreConfig {
             createAccountLink: 'https://store-k1drp8k8.bcapp.dev/login.php?action=create_account',
             forgotPasswordLink: 'https://store-k1drp8k8.bcapp.dev/login.php?action=reset_password',
             loginLink: 'https://store-k1drp8k8.bcapp.dev/login.php',
+            logoutLink: 'https://store-k1drp8k8.bcapp.dev/login.php?action=logout',
             siteLink: 'https://store-k1drp8k8.bcapp.dev',
             orderConfirmationLink: 'https://store-k1drp8k8.bcapp.dev/checkout/order-confirmation',
         },
         paymentSettings: {
             bigpayBaseUrl: 'https://bigpay.integration.zone',
             clientSidePaymentProviders: [
-                'migs',
                 'eway',
-                'securenet',
                 'usaepay',
                 'elavon',
                 'hps',

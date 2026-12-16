@@ -1,6 +1,13 @@
-import { PaymentInitializeOptions } from '@bigcommerce/checkout-sdk';
+import {
+    type CustomerInitializeOptions,
+    type PaymentInitializeOptions,
+} from '@bigcommerce/checkout-sdk';
+import {
+    createStripeUPECustomerStrategy,
+    createStripeUPEPaymentStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/stripe';
 import { noop, some } from 'lodash';
-import React, { FunctionComponent, useCallback, useMemo } from 'react';
+import React, { type FunctionComponent, useCallback, useMemo } from 'react';
 
 import { getAppliedStyles } from '@bigcommerce/checkout/dom-utils';
 import { HostedWidgetPaymentComponent } from '@bigcommerce/checkout/hosted-widget-integration';
@@ -9,8 +16,8 @@ import {
     isInstrumentCardNumberRequiredSelector,
 } from '@bigcommerce/checkout/instrument-utils';
 import {
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 
@@ -84,6 +91,7 @@ const StripeUPEPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
             return checkoutService.initializePayment({
                 ...options,
+                integrations: [createStripeUPEPaymentStrategy],
                 stripeupe: {
                     containerId,
                     style: {
@@ -110,13 +118,19 @@ const StripeUPEPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
         ],
     );
 
+    const initializeStripeCustomer = useCallback(
+        (options: CustomerInitializeOptions) => {
+            return checkoutService.initializeCustomer({
+                ...options,
+                integrations: [createStripeUPECustomerStrategy],
+            });
+        },
+        [checkoutService],
+    );
+
     const renderCheckoutThemeStylesForStripeUPE = () => {
         return (
-            <div
-                className="optimizedCheckout-form-input"
-                id={`${containerId}--input`}
-                placeholder="1111"
-            >
+            <div className="optimizedCheckout-form-input" id={`${containerId}--input`}>
                 <div className="form-field--error">
                     <div className="optimizedCheckout-form-label" id={`${containerId}--error`} />
                 </div>
@@ -134,6 +148,7 @@ const StripeUPEPaymentMethod: FunctionComponent<PaymentMethodProps> = ({
                 disableSubmit={disableSubmit}
                 hideContentWhenSignedOut
                 hidePaymentSubmitButton={hidePaymentSubmitButton}
+                initializeCustomer={initializeStripeCustomer}
                 initializePayment={initializeStripePayment}
                 instruments={instruments}
                 isInstrumentCardCodeRequired={isInstrumentCardCodeRequiredSelector(checkoutState)}

@@ -1,6 +1,8 @@
+export type { SignOutLinkProps, WalletVaultingFieldsProps } from './storedInstrument';
 export {
     AccountInstrumentFieldset,
     AccountInstrumentSelect,
+    AutoVaultingDisclaimer,
     CardInstrumentFieldset,
     getInstrumentValidationSchema,
     InstrumentSelect,
@@ -11,39 +13,40 @@ export {
     ManageInstrumentsAlert,
     ManageInstrumentsModal,
     SignOutLink,
-    SignOutLinkProps,
     StoreInstrumentFieldset,
+    WalletVaultingFields,
 } from './storedInstrument';
+export type {
+    CreditCardFieldsetValues,
+    CreditCardNameFieldProps,
+    CreditCardValidationSchemaOptions,
+} from './creditCard';
 export {
     configureCardValidator,
     CreditCardCodeField,
     CreditCardCodeTooltip,
+    CreditCardCodeTooltipTrigger,
     CreditCardCustomerCodeField,
     CreditCardExpiryField,
     CreditCardFieldset,
-    CreditCardFieldsetValues,
-    CreditCardIcon,
-    CreditCardIconProps,
     CreditCardInputStylesType,
     CreditCardNameField,
-    CreditCardNameFieldProps,
     CreditCardNumberField,
     CreditCardValidation,
-    CreditCardValidationSchemaOptions,
-    filterInstrumentTypes,
     formatCreditCardExpiryDate,
     formatCreditCardNumber,
     getCreditCardInputStyles,
     getCreditCardValidationSchema,
-    getPaymentMethodIconComponent,
-    mapFromPaymentMethodCardType,
     unformatCreditCardNumber,
 } from './creditCard';
+export type { CanVaultWalletInstrumentState, IsInstrumentCardNumberRequiredState } from './guards';
 export {
     assertIsBankInstrument,
+    canVaultWalletInstrument,
     assertIsCardInstrument,
     isAccountInstrument,
     isAchInstrument,
+    isPaymentMethodAutoVaultingInstruments,
     isSepaInstrument,
     isBankAccountInstrument,
     isCardInstrument,
@@ -51,7 +54,7 @@ export {
     isInstrumentCardCodeRequiredSelector,
     isInstrumentCardNumberRequired,
     isInstrumentCardNumberRequiredSelector,
-    IsInstrumentCardNumberRequiredState,
     isInstrumentFeatureAvailable,
     shouldUseStripeLinkByMinimumAmount,
+    isHTMLElement,
 } from './guards';

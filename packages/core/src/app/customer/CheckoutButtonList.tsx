@@ -1,73 +1,74 @@
-import { CustomerInitializeOptions, CustomerRequestOptions } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, memo } from 'react';
+import {
+    type CheckoutSelectors,
+    type CheckoutService,
+    type CustomerInitializeOptions,
+    type CustomerRequestOptions,
+} from '@bigcommerce/checkout-sdk';
+import { noop } from 'lodash';
+import React, { type FunctionComponent, lazy, memo } from 'react';
 
+import {
+    type CheckoutContextProps,
+    useCapabilities,
+    useLocale,
+} from '@bigcommerce/checkout/contexts';
+import { AutoVaultingDisclaimer } from '@bigcommerce/checkout/instrument-utils';
 import { TranslatedString } from '@bigcommerce/checkout/locale';
+import { LazyContainer } from '@bigcommerce/checkout/ui';
 
-import { isApplePayWindow } from '../common/utility';
+import { withCheckout } from '../checkout';
+import { retry } from '../common/utility';
 
-import CheckoutButton from './CheckoutButton';
-import { AmazonPayV2Button, ApplePayButton, PayPalCommerceButton } from './customWalletButton';
+import { getAutoVaultingMethodNames } from './getAutoVaultingMethodNames';
+import { getSupportedMethodIds } from './getSupportedMethods';
+import resolveCheckoutButton from './resolveCheckoutButton';
 
-const APPLE_PAY = 'applepay';
-
-// TODO: The API should tell UI which payment method offers its own checkout button
-export const SUPPORTED_METHODS: string[] = [
-    'amazonpay',
-    APPLE_PAY,
-    'braintreevisacheckout',
-    'braintreepaypal',
-    'braintreepaypalcredit',
-    'chasepay',
-    'masterpass',
-    'paypalcommerce',
-    'paypalcommercevenmo',
-    'paypalcommercecredit',
-    'googlepayadyenv2',
-    'googlepayadyenv3',
-    'googlepayauthorizenet',
-    'googlepaybnz',
-    'googlepaybraintree',
-    'googlepaypaypalcommerce',
-    'googlepaycheckoutcom',
-    'googlepaycybersourcev2',
-    'googlepayorbital',
-    'googlepaystripe',
-    'googlepaystripeupe',
-    'googlepayworldpayaccess',
-];
+const CheckoutButtonV1Resolver = lazy(() =>
+    retry(
+        () =>
+            import(/* webpackChunkName: "wallet-button-v1-resolver" */ './WalletButtonV1Resolver'),
+    ),
+);
 
 export interface CheckoutButtonListProps {
-    methodIds?: string[];
-    isInitializing?: boolean;
-    isShowingWalletButtonsOnTop?: boolean;
     hideText?: boolean;
+    isInitializing?: boolean;
+    methodIds?: string[];
     checkEmbeddedSupport?(methodIds: string[]): void;
     deinitialize(options: CustomerRequestOptions): void;
     initialize(options: CustomerInitializeOptions): void;
     onError?(error: Error): void;
-    onClick?(methodId: string): void;
 }
 
-export const filterUnsupportedMethodIds = (methodIds:string[]): string[] => {
-    return (methodIds).filter((methodId) => {
-        if (methodId === APPLE_PAY && !isApplePayWindow(window)) {
-            return false;
-        }
-
-        return SUPPORTED_METHODS.indexOf(methodId) !== -1;
-    });
+interface WithCheckoutCheckoutButtonListProps {
+    checkoutState: CheckoutSelectors;
+    checkoutService: CheckoutService;
 }
 
-const CheckoutButtonList: FunctionComponent<CheckoutButtonListProps> = ({
-    checkEmbeddedSupport,
-    onError,
-    isInitializing = false,
-    isShowingWalletButtonsOnTop= false,
-    methodIds,
+const CheckoutButtonList: FunctionComponent<
+    WithCheckoutCheckoutButtonListProps & CheckoutButtonListProps
+> = ({
+    checkoutService,
+    checkoutState,
     hideText = false,
-    ...rest
+    isInitializing = false,
+    methodIds = [],
+    checkEmbeddedSupport,
+    deinitialize,
+    initialize,
+    onError = noop,
 }) => {
-    const supportedMethodIds = filterUnsupportedMethodIds(methodIds ?? []);
+    const { language } = useLocale();
+    const {
+        userJourney: { disableWalletButtons },
+    } = useCapabilities();
+    const paymentMethods = checkoutState.data.getPaymentMethods();
+
+    if (disableWalletButtons) {
+        return null;
+    }
+
+    const supportedMethodIds = getSupportedMethodIds(methodIds, paymentMethods);
 
     if (supportedMethodIds.length === 0) {
         return null;
@@ -87,6 +88,46 @@ const CheckoutButtonList: FunctionComponent<CheckoutButtonListProps> = ({
         }
     }
 
+    const autoVaultingMethodNames = getAutoVaultingMethodNames(
+        language,
+        supportedMethodIds,
+        paymentMethods,
+    );
+
+    const renderButtons = () => {
+        return supportedMethodIds.map((methodId) => {
+            const ResolvedCheckoutButton = resolveCheckoutButton({ id: methodId });
+
+            if (!ResolvedCheckoutButton) {
+                return (
+                    <LazyContainer key={methodId}>
+                        <CheckoutButtonV1Resolver
+                            deinitialize={deinitialize}
+                            initialize={initialize}
+                            isShowingWalletButtonsOnTop={false}
+                            key={methodId}
+                            methodId={methodId}
+                            onError={onError}
+                        />
+                    </LazyContainer>
+                );
+            }
+
+            return (
+                <LazyContainer key={methodId}>
+                    <ResolvedCheckoutButton
+                        checkoutService={checkoutService}
+                        checkoutState={checkoutState}
+                        containerId={`${methodId}CheckoutButton`}
+                        language={language}
+                        methodId={methodId}
+                        onUnhandledError={onError}
+                    />
+                </LazyContainer>
+            );
+        });
+    };
+
     return (
         <>
             {!isInitializing && !hideText && (
@@ -95,58 +136,26 @@ const CheckoutButtonList: FunctionComponent<CheckoutButtonListProps> = ({
                 </p>
             )}
 
-            <div className="checkoutRemote">
-                {supportedMethodIds.map((methodId) => {
-                    if (methodId === 'applepay') {
-                        return (
-                            <ApplePayButton
-                                containerId={`${methodId}CheckoutButton`}
-                                key={methodId}
-                                methodId={methodId}
-                                onError={onError}
-                                {...rest}
-                            />
-                        );
-                    }
+            <div className="checkoutRemote">{renderButtons()}</div>
 
-                    if (methodId === 'amazonpay') {
-                        return (
-                            <AmazonPayV2Button
-                                containerId={`${methodId}CheckoutButton`}
-                                key={methodId}
-                                methodId={methodId}
-                                onError={onError}
-                                {...rest}
-                            />
-                        );
-                    }
-
-                    if (methodId === 'paypalcommerce' || methodId === 'paypalcommercecredit') {
-                        return (
-                            <PayPalCommerceButton
-                                containerId={`${methodId}CheckoutButton`}
-                                key={methodId}
-                                methodId={methodId}
-                                onError={onError}
-                                {...rest}
-                            />
-                        );
-                    }
-
-                    return (
-                        <CheckoutButton
-                            containerId={`${methodId}CheckoutButton`}
-                            isShowingWalletButtonsOnTop={isShowingWalletButtonsOnTop}
-                            key={methodId}
-                            methodId={methodId}
-                            onError={onError}
-                            {...rest}
-                        />
-                    );
-                })}
-            </div>
+            {autoVaultingMethodNames.length > 0 && (
+                <AutoVaultingDisclaimer
+                    translationData={{ methodNames: autoVaultingMethodNames }}
+                    translationId="remote.auto_vaulting_disclaimer_text"
+                />
+            )}
         </>
     );
 };
 
-export default memo(CheckoutButtonList);
+function mapToCheckoutButtonListProps({
+    checkoutState,
+    checkoutService,
+}: CheckoutContextProps): WithCheckoutCheckoutButtonListProps | null {
+    return {
+        checkoutService,
+        checkoutState,
+    };
+}
+
+export default memo(withCheckout(mapToCheckoutButtonListProps)(CheckoutButtonList));

@@ -1,12 +1,15 @@
-import { FormikProps, withFormik } from 'formik';
-import React, { FunctionComponent, memo } from 'react';
+import { type FormikProps, withFormik } from 'formik';
+import React, { type FunctionComponent, memo } from 'react';
 import { object, ref, string } from 'yup';
 
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
+import { Button, ButtonVariant, Fieldset, Form, Legend } from '@bigcommerce/checkout/ui';
 
-import { PasswordRequirements } from '../customer';
-import { Button, ButtonVariant } from '../ui/button';
-import { Fieldset, Form, Legend } from '../ui/form';
+import { type PasswordRequirements } from '../customer';
 
 import SignUpPasswordField from './SignUpPasswordField';
 

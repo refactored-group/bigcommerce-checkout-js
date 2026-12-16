@@ -1,8 +1,8 @@
-import { CustomItem } from '@bigcommerce/checkout-sdk';
+import { type CustomItem } from '@bigcommerce/checkout-sdk';
 
-import { OrderSummaryItemProps } from './OrderSummaryItem';
+import { type OrderItemType } from './OrderSummaryItem';
 
-function mapFromCustom(item: CustomItem): OrderSummaryItemProps {
+function mapFromCustom(item: CustomItem): OrderItemType {
     return {
         id: item.id,
         quantity: item.quantity,

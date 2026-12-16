@@ -1,4 +1,4 @@
-import { ShippingOption } from '@bigcommerce/checkout-sdk';
+import { type ShippingOption } from '@bigcommerce/checkout-sdk';
 
 export function getShippingOption(): ShippingOption {
     return {
@@ -8,6 +8,7 @@ export function getShippingOption(): ShippingOption {
         imageUrl: '',
         isRecommended: true,
         cost: 0,
+        costAfterDiscount: 0,
         transitTime: '',
         type: 'shipping_flatrate',
     };
@@ -21,6 +22,7 @@ export function getShippingOptionPickUpStore(): ShippingOption {
         imageUrl: '',
         isRecommended: false,
         cost: 0,
+        costAfterDiscount: 0,
         transitTime: '',
         type: 'shipping_pickupinstore',
     };

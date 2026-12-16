@@ -1,7 +1,7 @@
-import { CheckoutContextProps } from '@bigcommerce/checkout/payment-integration-api';
+import { type CheckoutContextProps } from '@bigcommerce/checkout/contexts';
+import { isBuyNowCart } from '@bigcommerce/checkout/utility';
 
-import { WithCheckoutCartSummaryProps } from './CartSummary';
-import mapToRedeemableProps from './mapToRedeemableProps';
+import { type WithCheckoutCartSummaryProps } from './CartSummary';
 
 export default function mapToCartSummaryProps(
     context: CheckoutContextProps,
@@ -15,9 +15,8 @@ export default function mapToCartSummaryProps(
     const checkout = getCheckout();
     const config = getConfig();
     const customer = getCustomer();
-    const redeemableProps = mapToRedeemableProps(context);
 
-    if (!checkout || !config || !redeemableProps || !customer) {
+    if (!checkout || !config || !customer) {
         return null;
     }
 
@@ -25,11 +24,11 @@ export default function mapToCartSummaryProps(
     const { storeCredit } = customer;
 
     return {
+        isBuyNowCart: isBuyNowCart(checkout.cart),
         checkout,
         shopperCurrency: config.shopperCurrency,
         cartUrl: config.links.cartLink,
         storeCurrency: config.currency,
         storeCreditAmount: isStoreCreditApplied ? Math.min(grandTotal, storeCredit) : undefined,
-        ...redeemableProps,
     };
 }

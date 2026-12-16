@@ -1,22 +1,34 @@
-import { CheckoutSelectors, CheckoutService } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, memo } from 'react';
+import { type CheckoutSelectors, type CheckoutService } from '@bigcommerce/checkout-sdk';
+import React, { type FunctionComponent, lazy, memo, Suspense } from 'react';
 
-import { TranslatedString, useLocale } from '@bigcommerce/checkout/locale';
-import { CheckoutContextProps } from '@bigcommerce/checkout/payment-integration-api';
-import { WalletButtonsContainerSkeleton } from '@bigcommerce/checkout/ui';
-
+import {
+    type CheckoutContextProps,
+    useCapabilities,
+    useLocale,
+} from '@bigcommerce/checkout/contexts';
+import { AutoVaultingDisclaimer } from '@bigcommerce/checkout/instrument-utils';
+import { TranslatedString } from '@bigcommerce/checkout/locale';
+import { LazyContainer, WalletButtonsContainerSkeleton } from '@bigcommerce/checkout/ui';
+import { isExperimentEnabled } from '@bigcommerce/checkout/utility';
 
 import { withCheckout } from '../checkout';
+import { retry } from '../common/utility';
 
+import { getAutoVaultingMethodNames } from './getAutoVaultingMethodNames';
 import { getSupportedMethodIds } from './getSupportedMethods';
 import resolveCheckoutButton from './resolveCheckoutButton';
-import CheckoutButtonV1Resolver from './WalletButtonV1Resolver';
+
+const CheckoutButtonV1Resolver = lazy(() =>
+    retry(
+        () =>
+            import(/* webpackChunkName: "wallet-button-v1-resolver" */ './WalletButtonV1Resolver'),
+    ),
+);
 
 interface CheckoutButtonContainerProps {
     isPaymentStepActive: boolean;
     checkEmbeddedSupport(methodIds: string[]): void;
     onUnhandledError(error: Error): void;
-    onWalletButtonClick(methodId: string): void;
 }
 
 interface WithCheckoutCheckoutButtonContainerProps {
@@ -26,26 +38,29 @@ interface WithCheckoutCheckoutButtonContainerProps {
     isLoading: boolean;
 }
 
-const paypalCommerceIds = [
-    'paypalcommerce',
-    'paypalcommercecredit',
-    'paypalcommercevenmo',
-];
+const paypalCommerceIds = ['paypalcommerce', 'paypalcommercecredit', 'paypalcommercevenmo'];
 
 const isPayPalCommerce = (methodId: string): boolean => paypalCommerceIds.includes(methodId);
 
-const CheckoutButtonContainer: FunctionComponent<CheckoutButtonContainerProps & WithCheckoutCheckoutButtonContainerProps> = (
-    {
-        availableMethodIds,
-        checkoutService,
-        checkoutState,
-        checkEmbeddedSupport,
-        isLoading,
-        isPaymentStepActive,
-        onUnhandledError,
-        onWalletButtonClick,
-    }) => {
+const CheckoutButtonContainer: FunctionComponent<
+    CheckoutButtonContainerProps & WithCheckoutCheckoutButtonContainerProps
+> = ({
+    availableMethodIds,
+    checkoutService,
+    checkoutState,
+    checkEmbeddedSupport,
+    isLoading,
+    isPaymentStepActive,
+    onUnhandledError,
+}) => {
     const { language } = useLocale();
+    const {
+        userJourney: { disableWalletButtons },
+    } = useCapabilities();
+
+    if (disableWalletButtons) {
+        return null;
+    }
 
     try {
         checkEmbeddedSupport(availableMethodIds);
@@ -53,52 +68,80 @@ const CheckoutButtonContainer: FunctionComponent<CheckoutButtonContainerProps & 
         return null;
     }
 
-    const renderButtons = () => availableMethodIds.map((methodId) => {
-        if (isPaymentStepActive && isPayPalCommerce(methodId)) {
-            return null;
-        }
+    const autoVaultingMethodNames = getAutoVaultingMethodNames(
+        language,
+        availableMethodIds,
+        checkoutState.data.getPaymentMethods(),
+    );
 
-        const ResolvedCheckoutButton = resolveCheckoutButton({ id: methodId });
+    const renderButtons = () =>
+        availableMethodIds.map((methodId) => {
+            if (isPaymentStepActive && isPayPalCommerce(methodId)) {
+                return null;
+            }
 
-        if (!ResolvedCheckoutButton) {
-            return <CheckoutButtonV1Resolver
-                deinitialize={checkoutService.deinitializeCustomer}
-                initialize={checkoutService.initializeCustomer}
-                isShowingWalletButtonsOnTop={true}
-                key={methodId}
-                methodId={methodId}
-                onClick={onWalletButtonClick}
-                onError={onUnhandledError}
-            />
-        }
+            const ResolvedCheckoutButton = resolveCheckoutButton({ id: methodId });
 
-        return <ResolvedCheckoutButton
-                    checkoutService={checkoutService}
-                    checkoutState={checkoutState}
-                    containerId={`${methodId}CheckoutButton`}
-                    key={methodId}
-                    language={language}
-                    methodId={methodId}
-                    onUnhandledError={onUnhandledError}
-                    onWalletButtonClick={onWalletButtonClick}
-                />;
-    });
+            if (!ResolvedCheckoutButton) {
+                return (
+                    <Suspense key={methodId}>
+                        <CheckoutButtonV1Resolver
+                            deinitialize={checkoutService.deinitializeCustomer}
+                            initialize={checkoutService.initializeCustomer}
+                            isShowingWalletButtonsOnTop={true}
+                            key={methodId}
+                            methodId={methodId}
+                            onError={onUnhandledError}
+                        />
+                    </Suspense>
+                );
+            }
+
+            return (
+                <Suspense key={methodId}>
+                    <ResolvedCheckoutButton
+                        checkoutService={checkoutService}
+                        checkoutState={checkoutState}
+                        containerId={`${methodId}CheckoutButton`}
+                        language={language}
+                        methodId={methodId}
+                        onUnhandledError={onUnhandledError}
+                    />
+                </Suspense>
+            );
+        });
 
     return (
-        <div className='checkout-button-container'
-             style={ isPaymentStepActive ? { position: 'absolute', left: '0', top: '-100%' } : undefined }
+        <div
+            className="checkout-button-container"
+            style={
+                isPaymentStepActive ? { position: 'absolute', left: '0', top: '-100%' } : undefined
+            }
         >
-            <p>
-                <TranslatedString id="remote.start_with_text" />
-            </p>
-            <div className='checkout-buttons-auto-layout'>
-                <WalletButtonsContainerSkeleton buttonsCount={availableMethodIds.length} isLoading={isLoading}>
-                    <div className="checkoutRemote">
-                        {renderButtons()}
-                    </div>
-                </WalletButtonsContainerSkeleton>
-            </div>
-            <div className='checkout-separator'><span><TranslatedString id='remote.or_text' /></span></div>
+            <LazyContainer>
+                <p className="optimizedCheckout-headingSecondary sub-header">
+                    <TranslatedString id="remote.start_with_text" />
+                </p>
+                <div className="checkout-buttons-auto-layout">
+                    <WalletButtonsContainerSkeleton
+                        buttonsCount={availableMethodIds.length}
+                        isLoading={isLoading}
+                    >
+                        <div className="checkoutRemote">{renderButtons()}</div>
+                    </WalletButtonsContainerSkeleton>
+                </div>
+                {autoVaultingMethodNames.length > 0 && (
+                    <AutoVaultingDisclaimer
+                        translationData={{ methodNames: autoVaultingMethodNames }}
+                        translationId="remote.auto_vaulting_disclaimer_text"
+                    />
+                )}
+                <div className="checkout-separator">
+                    <span className="optimizedCheckout-headingSecondary sub-header">
+                        <TranslatedString id="remote.or_text" />
+                    </span>
+                </div>
+            </LazyContainer>
         </div>
     );
 };
@@ -108,40 +151,42 @@ function mapToCheckoutButtonContainerProps({
     checkoutService,
 }: CheckoutContextProps): WithCheckoutCheckoutButtonContainerProps | null {
     const {
-        data: {
-            getConfig,
-            getCustomer,
-            isPaymentDataRequired,
-        },
-        statuses: {
-            isInitializedCustomer,
-        },
-        errors: {
-            getInitializeCustomerError,
-        }
-     } = checkoutState;
+        data: { getConfig, getCustomer, isPaymentDataRequired, getPaymentMethods },
+        statuses: { isInitializedCustomer },
+        errors: { getInitializeCustomerError },
+    } = checkoutState;
     const config = getConfig();
-    const availableMethodIds = getSupportedMethodIds(config?.checkoutSettings.remoteCheckoutProviders ?? []);
-    const customer = getCustomer();
+    const providers = config?.checkoutSettings.remoteCheckoutProviders ?? [];
+    const paymentMethods = getPaymentMethods();
+    const availableMethodIds = getSupportedMethodIds(providers, paymentMethods);
+    const isWalletButtonsForLoggedInShoppersEnabled = isExperimentEnabled(
+        config?.checkoutSettings,
+        'CHECKOUT-10028.wallet_buttons_for_logged_in_shoppers',
+        false,
+    );
+    const isGuest = Boolean(getCustomer()?.isGuest);
+    const isEligibleForWalletButtons = isWalletButtonsForLoggedInShoppersEnabled ? true : isGuest;
 
     if (!isPaymentDataRequired()) {
         return null;
     }
 
-    if (!config || availableMethodIds.length === 0 || !customer?.isGuest) {
+    if (!config || availableMethodIds.length === 0 || !isEligibleForWalletButtons) {
         return null;
     }
 
-    const isLoading = availableMethodIds.filter(
-        (methodId) => Boolean(getInitializeCustomerError(methodId)) || isInitializedCustomer(methodId)
-    ).length !== availableMethodIds.length;
+    const isLoading =
+        availableMethodIds.filter(
+            (methodId) =>
+                Boolean(getInitializeCustomerError(methodId)) || isInitializedCustomer(methodId),
+        ).length !== availableMethodIds.length;
 
     return {
         checkoutService,
         checkoutState,
         availableMethodIds,
         isLoading,
-    }
+    };
 }
 
 export default memo(withCheckout(mapToCheckoutButtonContainerProps)(CheckoutButtonContainer));

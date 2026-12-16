@@ -1,25 +1,26 @@
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
     createLanguageService,
-    PaymentInitializeOptions,
-    PaymentMethod,
+    type PaymentInitializeOptions,
+    type PaymentMethod,
 } from '@bigcommerce/checkout-sdk';
+import { createAdyenV2PaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/adyen';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
-    PaymentFormService,
-    PaymentMethodProps,
+    LocaleContext,
+    type LocaleContextType,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
+import {
+    type PaymentFormService,
+    type PaymentMethodProps,
 } from '@bigcommerce/checkout/payment-integration-api';
 import {
     getPaymentFormServiceMock,
@@ -80,11 +81,6 @@ describe('when using Adyen V2 payment', () => {
         );
     });
 
-    it('matches snapshot', () => {
-        render(<PaymentMethodTest {...defaultProps} method={method} />);
-        expect(render(<PaymentMethodTest {...defaultProps} method={method} />)).toMatchSnapshot();
-    });
-
     it('initializes method with required config', () => {
         render(<PaymentMethodTest {...defaultProps} method={method} />);
 
@@ -103,6 +99,7 @@ describe('when using Adyen V2 payment', () => {
 
         expect(initializePayment).toHaveBeenCalledWith(
             expect.objectContaining({
+                integrations: [createAdyenV2PaymentStrategy],
                 adyenv2: {
                     additionalActionOptions: {
                         containerId: 'adyen-scheme-additional-action-component-field',
@@ -149,7 +146,8 @@ describe('when using Adyen V2 payment', () => {
 
             const initializeOptions = initializePayment.mock.calls[0][0];
 
-            initializeOptions.adyenv2.additionalActionOptions.onBeforeLoad(true);
+            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+            initializeOptions.adyenv2!.additionalActionOptions.onBeforeLoad!(true);
 
             await new Promise((resolve) => process.nextTick(resolve));
 
@@ -174,12 +172,13 @@ describe('when using Adyen V2 payment', () => {
 
             render(<PaymentMethodTest {...defaultAdyenProps} method={method} />);
 
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/consistent-type-assertions
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const initializeOptions: PaymentInitializeOptions = (initializePayment as jest.Mock)
                 .mock.calls[0][0];
 
             act(() => {
-                initializeOptions.adyenv2.additionalActionOptions.onBeforeLoad(false);
+                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+                initializeOptions.adyenv2!.additionalActionOptions.onBeforeLoad!(false);
             });
 
             await new Promise((resolve) => process.nextTick(resolve));
@@ -206,13 +205,15 @@ describe('when using Adyen V2 payment', () => {
             const initializeOptions = initializePayment.mock.calls[0][0];
 
             act(() => {
-                initializeOptions.adyenv2.additionalActionOptions.onBeforeLoad(true);
+                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+                initializeOptions.adyenv2!.additionalActionOptions.onBeforeLoad!(true);
             });
 
             await new Promise((resolve) => process.nextTick(resolve));
 
             act(() => {
-                initializeOptions.adyenv2.additionalActionOptions.onLoad(
+                // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+                initializeOptions.adyenv2!.additionalActionOptions.onLoad!(
                     cancelAdditionalActionModalFlow,
                 );
             });

@@ -1,11 +1,10 @@
-import { ExtensionRegion, ShippingOption } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, memo, useCallback } from 'react';
+import { ExtensionRegion, type ShippingOption } from '@bigcommerce/checkout-sdk/essential';
+import React, { type FunctionComponent, memo, useCallback } from 'react';
 
 import { Extension } from '@bigcommerce/checkout/checkout-extension';
+import { Checklist, ChecklistItem, LoadingOverlay } from '@bigcommerce/checkout/ui';
 
 import { EMPTY_ARRAY } from '../../common/utility';
-import { Checklist, ChecklistItem } from '../../ui/form';
-import { LoadingOverlay } from '../../ui/loading';
 
 import StaticShippingOption from './StaticShippingOption';
 
@@ -27,15 +26,18 @@ const ShippingOptionListItem: FunctionComponent<ShippingOptionListItemProps> = (
     const renderLabel = useCallback(
         () => (
             <div className="shippingOptionLabel">
-                <StaticShippingOption displayAdditionalInformation={true} method={shippingOption} />
-                {(isSelected && !isMultiShippingMode) && (
+                <StaticShippingOption
+                    displayAdditionalInformation={true}
+                    method={shippingOption}
+                    shippingCostAfterDiscount={shippingOption.costAfterDiscount}
+                />
+                {isSelected && !isMultiShippingMode && (
                     <Extension region={ExtensionRegion.ShippingSelectedShippingMethod} />
                 )}
             </div>
         ),
         [isSelected, isMultiShippingMode, shippingOption],
     );
-
 
     return (
         <ChecklistItem

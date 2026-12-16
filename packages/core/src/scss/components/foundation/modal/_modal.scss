@@ -45,7 +45,7 @@
             justify-content: end;
             left: 2%;
             max-width: 96%;
-            min-height: 96vh;
+            min-height: 80vh;
             opacity: 1;
             right: 2%;
             top: 2%;
@@ -67,7 +67,13 @@
             }
         }
 
-        &.modal--error {
+        &.modal--address {
+            @include breakpoint("small") {
+                max-width: 680px;
+            }
+        }
+
+        &.modal--error,&.modal--confirm {
             padding-bottom: spacing("half");
             padding-left: #{spacing("half") + spacing("double")};
             padding-right: spacing("double");
@@ -178,7 +184,7 @@
 // Specific styles for displaying cart summary on mobile
 body.has-activeModal {
     .modal-body {
-        overflow: scroll;
+        overflow: auto;
         padding-bottom: 20%; // This is to fill the space occupied by Safari and Chrome's navigation bar on mobile
 
         @include breakpoint("small") {
