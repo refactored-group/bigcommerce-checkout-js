@@ -1,18 +1,18 @@
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
 } from '@bigcommerce/checkout-sdk';
 import '@testing-library/jest-dom';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
     CheckoutContext,
     PaymentFormContext,
-    PaymentFormService,
-} from '@bigcommerce/checkout/payment-integration-api';
+    type PaymentFormService,
+} from '@bigcommerce/checkout/contexts';
 import { getCardInstrument, getPaymentFormServiceMock } from '@bigcommerce/checkout/test-mocks';
 import { render, screen } from '@bigcommerce/checkout/test-utils';
 
@@ -59,6 +59,8 @@ describe('PayPalCommerceFastlaneForm', () => {
     it('shows paypal fastlane credit card form if customer does not have any instrument', () => {
         render(<PayPalCommerceFastlaneFormMock />);
 
-        expect(screen.getByTestId('paypal-commerce-fastlane-cc-form-container')).toBeInTheDocument();
+        expect(
+            screen.getByTestId('paypal-commerce-fastlane-cc-form-container'),
+        ).toBeInTheDocument();
     });
 });

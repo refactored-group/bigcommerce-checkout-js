@@ -1,26 +1,61 @@
-import React, { FunctionComponent, useState } from 'react';
+import React, { type FunctionComponent, useState } from 'react';
 
 import { preventDefault } from '@bigcommerce/checkout/dom-utils';
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
 
-
-import { AddressSelectProps } from './AddressSelect';
+import { type AddressSelectProps } from './AddressSelect';
+import SingleLineStaticAddress from './SingleLineStaticAddress';
 import StaticAddress from './StaticAddress';
+import { useRestrictManualAddressEntry } from './useRestrictManualAddressEntry';
 
-type AddressSelectButtonProps = Pick<AddressSelectProps, 'selectedAddress' | 'addresses' | 'type'>;
+type AddressSelectButtonProps = Pick<
+    AddressSelectProps,
+    'selectedAddress' | 'type' | 'showSingleLineAddress' | 'placeholderText'
+>;
 
 const AddressSelectButton: FunctionComponent<AddressSelectButtonProps & WithLanguageProps> = ({
     selectedAddress,
     language,
-    type
+    type,
+    showSingleLineAddress,
+    placeholderText,
 }) => {
     const [ariaExpanded, setAriaExpanded] = useState(false);
+    const restrictManualAddressEntry = useRestrictManualAddressEntry(type);
+
+    const SelectedAddress = () => {
+        if (!selectedAddress) {
+            return (
+                <span className="body-regular" data-test="address-select-placeholder">
+                    {placeholderText ?? (
+                        <TranslatedString
+                            id={
+                                restrictManualAddressEntry
+                                    ? 'address.select_address_action'
+                                    : 'address.enter_address_action'
+                            }
+                        />
+                    )}
+                </span>
+            );
+        }
+
+        return showSingleLineAddress ? (
+            <SingleLineStaticAddress address={selectedAddress} type={type} />
+        ) : (
+            <StaticAddress address={selectedAddress} type={type} />
+        );
+    };
 
     return (
         <a
             aria-controls="addressDropdown"
-            aria-description={language.translate('address.enter_or_select_address_action')}
             aria-expanded={ariaExpanded}
+            aria-label={language.translate('address.enter_or_select_address_action')}
             className="button dropdown-button dropdown-toggle--select"
             data-test="address-select-button"
             href="#"
@@ -28,11 +63,7 @@ const AddressSelectButton: FunctionComponent<AddressSelectButtonProps & WithLang
             onBlur={() => setAriaExpanded(false)}
             onClick={preventDefault(() => setAriaExpanded(!ariaExpanded))}
         >
-            {selectedAddress ? (
-                <StaticAddress address={selectedAddress} type={type} />
-            ) : (
-                <TranslatedString id="address.enter_address_action" />
-            )}
+            <SelectedAddress />
         </a>
     );
 };

@@ -1,8 +1,8 @@
-import { Cart, Consignment, PhysicalItem } from '@bigcommerce/checkout-sdk';
+import { type Cart, type Consignment, type PhysicalItem } from '@bigcommerce/checkout-sdk';
 import { reduce } from 'lodash';
 
 import findConsignment from '../../shipping/findConsignment';
-import ShippableItem from '../../shipping/ShippableItem';
+import type ShippableItem from '../../shipping/ShippableItem';
 
 export default function getShippableLineItems(
     cart: Cart,
@@ -10,19 +10,16 @@ export default function getShippableLineItems(
 ): ShippableItem[] {
     return reduce(
         (cart && cart.lineItems.physicalItems) || [],
-        (result, item, i) => (
-            !item.addedByPromotion ?
-                result.concat(...splitItem(item, consignments, i)) :
-                result
-        ),
-        [] as ShippableItem[]
+        (result, item, i) =>
+            !item.addedByPromotion ? result.concat(...splitItem(item, consignments, i)) : result,
+        [] as ShippableItem[],
     );
 }
 
 function splitItem(
     item: PhysicalItem,
     consignments: Consignment[],
-    lineItemIndex: number
+    lineItemIndex: number,
 ): ShippableItem[] {
     let splitItems: ShippableItem[] = [];
     const consignment = findConsignment(consignments, item.id as string);

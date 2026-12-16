@@ -1,13 +1,9 @@
-import { ObjectSchema, ValidationError } from 'yup';
-
-import { TranslateValidationErrorFunction } from '@bigcommerce/checkout/payment-integration-api';
+import { type LanguageService } from '@bigcommerce/checkout-sdk';
+import { type ObjectSchema, type ValidationError } from 'yup';
 
 import getCheckoutcomFieldsetValidationSchemas from './getCheckoutcomFieldsetValidationSchemas';
 
 const getFormfields = {
-    ideal: () => ({
-        bic: 'INGBNL2A',
-    }),
     oxxo: () => ({
         ccDocument: 'DOJH010199HJLZQQ01',
     }),
@@ -18,7 +14,7 @@ const getFormfields = {
 };
 
 describe('getCheckoutcomFieldsetValidationSchemas', () => {
-    let translate: TranslateValidationErrorFunction;
+    let translate: LanguageService['translate'];
 
     beforeEach(() => {
         translate = jest.fn();
@@ -30,7 +26,7 @@ describe('getCheckoutcomFieldsetValidationSchemas', () => {
         beforeEach(() => {
             sepaValidationSchema = getCheckoutcomFieldsetValidationSchemas({
                 paymentMethod: 'sepa',
-                language: { translate },
+                language: { translate } as LanguageService,
             });
         });
 
@@ -75,7 +71,7 @@ describe('getCheckoutcomFieldsetValidationSchemas', () => {
         beforeEach(() => {
             ccDocumentValidationSchema = getCheckoutcomFieldsetValidationSchemas({
                 paymentMethod: 'oxxo',
-                language: { translate },
+                language: { translate } as LanguageService,
             });
         });
 
@@ -99,39 +95,6 @@ describe('getCheckoutcomFieldsetValidationSchemas', () => {
                 .catch((error: ValidationError) => error.message);
 
             expect(errors).toBe('ccDocument must be exactly 18 characters');
-        });
-    });
-
-    describe('iDeal validation schema', () => {
-        let iDealValidationSchema: ObjectSchema;
-
-        beforeEach(() => {
-            iDealValidationSchema = getCheckoutcomFieldsetValidationSchemas({
-                paymentMethod: 'ideal',
-                language: { translate },
-            });
-        });
-
-        it('resolves if valid value', async () => {
-            const spy = jest.fn();
-
-            await iDealValidationSchema
-                .validate({
-                    ...getFormfields.ideal(),
-                })
-                .then(spy);
-
-            expect(spy).toHaveBeenCalled();
-        });
-
-        it('throws error if iban is not present', async () => {
-            const errors = await iDealValidationSchema
-                .validate({
-                    bic: '',
-                })
-                .catch((error: ValidationError) => error.message);
-
-            expect(errors).toBe('bic is a required field');
         });
     });
 });

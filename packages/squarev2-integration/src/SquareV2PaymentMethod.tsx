@@ -1,10 +1,11 @@
+import { createSquareV2PaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/squarev2';
 import { difference } from 'lodash';
-import React, { FunctionComponent, useCallback, useEffect } from 'react';
+import React, { type FunctionComponent, useCallback, useEffect } from 'react';
 
 import { getAppliedStyles } from '@bigcommerce/checkout/dom-utils';
 import {
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 
@@ -126,6 +127,7 @@ const SquareV2PaymentMethod: FunctionComponent<PaymentMethodProps> = ({
         await checkoutService.initializePayment({
             gatewayId: method.gateway,
             methodId: method.id,
+            integrations: [createSquareV2PaymentStrategy],
             squarev2: {
                 containerId,
                 style,

@@ -1,22 +1,21 @@
 import {
-    LineItemMap,
-    ShopperCurrency as ShopperCurrencyType,
-    StoreCurrency,
+    type LineItemMap,
+    type ShopperCurrency as ShopperCurrencyType,
+    type StoreCurrency,
 } from '@bigcommerce/checkout-sdk';
 import classNames from 'classnames';
-import React, { FunctionComponent, memo, ReactNode, useCallback, useMemo } from 'react';
+import React, { type FunctionComponent, memo, type ReactNode, useCallback, useMemo } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
+import { IconGiftCertificate, ModalTrigger } from '@bigcommerce/checkout/ui';
 
+import { type OrderSummarySubtotalsProps } from '../coupon';
 import { ShopperCurrency } from '../currency';
-import { IconGiftCertificate } from '../ui/icon';
-import { ModalTrigger } from '../ui/modal';
 
 import getItemsCount from './getItemsCount';
 import getLineItemsCount from './getLineItemsCount';
 import OrderSummaryModal from './OrderSummaryModal';
-import { OrderSummarySubtotalsProps } from './OrderSummarySubtotals';
-import removeBundledItems from './removeBundledItems';
+import { removeBundledItems } from './removeBundledItems';
 
 export interface OrderSummaryDrawerProps {
     lineItems: LineItemMap;
@@ -24,28 +23,19 @@ export interface OrderSummaryDrawerProps {
     headerLink: ReactNode;
     storeCurrency: StoreCurrency;
     shopperCurrency: ShopperCurrencyType;
-    additionalLineItems?: ReactNode;
 }
 
 const OrderSummaryDrawer: FunctionComponent<
     OrderSummaryDrawerProps & OrderSummarySubtotalsProps
 > = ({
-    additionalLineItems,
-    coupons,
-    discountAmount,
-    giftCertificates,
     handlingAmount,
     headerLink,
     isTaxIncluded,
     lineItems,
-    onRemovedCoupon,
-    onRemovedGiftCertificate,
-    shippingAmount,
     shopperCurrency,
     storeCreditAmount,
     giftWrappingAmount,
     storeCurrency,
-    subtotalAmount,
     taxes,
     total,
     fees,
@@ -53,47 +43,31 @@ const OrderSummaryDrawer: FunctionComponent<
     const nonBundledLineItems = useMemo(() => removeBundledItems(lineItems), [lineItems]);
 
     const renderModal = useCallback(
-        (props) => (
+        (props: any) => (
             <OrderSummaryModal
                 {...props}
-                additionalLineItems={additionalLineItems}
-                coupons={coupons}
-                discountAmount={discountAmount}
                 fees={fees}
-                giftCertificates={giftCertificates}
                 giftWrappingAmount={giftWrappingAmount}
                 handlingAmount={handlingAmount}
                 headerLink={headerLink}
                 isTaxIncluded={isTaxIncluded}
-                items={nonBundledLineItems}
-                onRemovedCoupon={onRemovedCoupon}
-                onRemovedGiftCertificate={onRemovedGiftCertificate}
-                shippingAmount={shippingAmount}
+                items={lineItems}
                 shopperCurrency={shopperCurrency}
                 storeCreditAmount={storeCreditAmount}
                 storeCurrency={storeCurrency}
-                subtotalAmount={subtotalAmount}
                 taxes={taxes}
                 total={total}
             />
         ),
         [
-            additionalLineItems,
-            coupons,
-            discountAmount,
-            giftCertificates,
             handlingAmount,
             headerLink,
             isTaxIncluded,
-            nonBundledLineItems,
-            onRemovedCoupon,
-            onRemovedGiftCertificate,
+            lineItems,
             giftWrappingAmount,
-            shippingAmount,
             shopperCurrency,
             storeCreditAmount,
             storeCurrency,
-            subtotalAmount,
             taxes,
             total,
             fees,
@@ -114,7 +88,9 @@ const OrderSummaryDrawer: FunctionComponent<
                             'cartDrawer-figure--stack': getLineItemsCount(nonBundledLineItems) > 1,
                         })}
                     >
-                        <div className="cartDrawer-imageWrapper">{getImage(nonBundledLineItems)}</div>
+                        <div className="cartDrawer-imageWrapper">
+                            {getImage(nonBundledLineItems)}
+                        </div>
                     </figure>
                     <div className="cartDrawer-body">
                         <h3 className="cartDrawer-items optimizedCheckout-headingPrimary">

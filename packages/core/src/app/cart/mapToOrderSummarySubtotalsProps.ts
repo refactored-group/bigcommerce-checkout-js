@@ -1,30 +1,17 @@
-import { Checkout } from '@bigcommerce/checkout-sdk';
+import { type Checkout } from '@bigcommerce/checkout-sdk';
 
-import { OrderSummarySubtotalsProps } from '../order';
-import { hasSelectedShippingOptions } from '../shipping';
+import { type OrderSummarySubtotalsProps } from '../coupon';
 
 export default function mapToOrderSummarySubtotalsProps({
-    subtotal,
-    cart: { discountAmount, isTaxIncluded },
-    giftCertificates,
-    consignments,
+    cart: { isTaxIncluded },
     handlingCostTotal,
-    shippingCostBeforeDiscount,
     giftWrappingCostTotal,
-    coupons,
     taxes,
     fees,
 }: Checkout): OrderSummarySubtotalsProps {
     return {
-        subtotalAmount: subtotal,
-        discountAmount,
-        giftCertificates,
         giftWrappingAmount: giftWrappingCostTotal,
-        shippingAmount: hasSelectedShippingOptions(consignments)
-            ? shippingCostBeforeDiscount
-            : undefined,
         handlingAmount: handlingCostTotal,
-        coupons,
         taxes,
         fees,
         isTaxIncluded,

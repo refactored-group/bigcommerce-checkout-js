@@ -1,83 +1,132 @@
-import {
-    Address,
-    CheckoutSelectors,
-    Country,
-    Customer,
-    FormField,
-} from '@bigcommerce/checkout-sdk';
-import { FormikProps, withFormik } from 'formik';
-import React, { RefObject, useRef, useState } from 'react';
-import { lazy } from 'yup';
+import { type Address, type FormField, isExtraField } from '@bigcommerce/checkout-sdk/essential';
+import { type FormikProps, useFormikContext, withFormik } from 'formik';
+import React, { type RefObject, useEffect, useRef, useState } from 'react';
 
-import { TranslatedString, withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
+import { useCapabilities, useCheckout } from '@bigcommerce/checkout/contexts';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
 import { usePayPalFastlaneAddress } from '@bigcommerce/checkout/paypal-fastlane-integration';
-import { AddressFormSkeleton } from '@bigcommerce/checkout/ui';
+import {
+    AddressFormSkeleton,
+    Button,
+    ButtonVariant,
+    Fieldset,
+    Form,
+    LoadingOverlay,
+} from '@bigcommerce/checkout/ui';
 
 import {
     AddressForm,
-    AddressFormValues,
     AddressSelect,
     AddressType,
-    getAddressFormFieldsValidationSchema,
-    getTranslateAddressError,
+    decodeAddressLabel,
     isValidCustomerAddress,
-    mapAddressToFormValues,
 } from '../address';
-import { getCustomFormFieldsValidationSchema } from '../formFields';
+import { useBillingDestinations } from '../checkout/billingDestinations';
 import { OrderComments } from '../orderComments';
-import { Button, ButtonVariant } from '../ui/button';
-import { Fieldset, Form } from '../ui/form';
-import { LoadingOverlay } from '../ui/loading';
+import { getShippableItemsCount } from '../shipping';
 
+import {
+    type BillingFormValues,
+    getBillingFormInitialValues,
+    getBillingFormValidationSchema,
+} from './billingFormConfig';
 import StaticBillingAddress from './StaticBillingAddress';
 
-export type BillingFormValues = AddressFormValues & { orderComment: string };
+export type { BillingFormValues } from './billingFormConfig';
 
 export interface BillingFormProps {
-    billingAddress?: Address;
-    countries: Country[];
-    countriesWithAutocomplete: string[];
-    customer: Customer;
-    customerMessage: string;
-    googleMapsApiKey: string;
-    isUpdating: boolean;
     methodId?: string;
-    shouldShowOrderComments: boolean;
-    isFloatingLabelEnabled?: boolean;
-    getFields(countryCode?: string): FormField[];
+    billingAddress?: Address;
+    customerMessage: string;
+    navigateNextStep(): void;
     onSubmit(values: BillingFormValues): void;
     onUnhandledError(error: Error): void;
-    updateAddress(address: Partial<Address>): Promise<CheckoutSelectors>;
+    getFields(countryCode?: string): FormField[];
+    updateBillingAddress(address: Partial<Address>): Promise<unknown>;
 }
 
+// A saved address reinitializes every Formik field. Carry a dirty digital note
+// across that reset, but allow a pristine note to follow the server.
+const DigitalOrderComments = () => {
+    const {
+        initialValues,
+        values: { orderComment },
+        setFieldValue,
+    } = useFormikContext<BillingFormValues>();
+    const previous = useRef({ initialValues, orderComment });
+
+    useEffect(() => {
+        const last = previous.current;
+
+        previous.current = { initialValues, orderComment };
+
+        if (
+            initialValues !== last.initialValues &&
+            last.orderComment !== last.initialValues.orderComment
+        ) {
+            void setFieldValue('orderComment', last.orderComment, false);
+        }
+    }, [initialValues, orderComment, setFieldValue]);
+
+    return <OrderComments />;
+};
+
 const BillingForm = ({
-    googleMapsApiKey,
-    billingAddress,
-    countriesWithAutocomplete,
-    customer: { addresses, isGuest },
-    getFields,
-    countries,
-    isUpdating,
-    setFieldValue,
-    shouldShowOrderComments,
-    values,
     methodId,
-    isFloatingLabelEnabled,
-    updateAddress,
+    getFields,
+    billingAddress,
+    setFieldValue,
+    values,
     onUnhandledError,
+    updateBillingAddress,
 }: BillingFormProps & WithLanguageProps & FormikProps<BillingFormValues>) => {
+    const destinations = useBillingDestinations();
     const [isResettingAddress, setIsResettingAddress] = useState(false);
     const addressFormRef: RefObject<HTMLFieldSetElement> = useRef(null);
     const { isPayPalFastlaneEnabled, paypalFastlaneAddresses } = usePayPalFastlaneAddress();
 
+    const {
+        selectedState: { customer, config, cart, isUpdatingBillingAddress, isUpdatingCheckout },
+    } = useCheckout(({ data, statuses }) => ({
+        customer: data.getCustomer(),
+        config: data.getConfig(),
+        cart: data.getCart(),
+        isUpdatingBillingAddress: statuses.isUpdatingBillingAddress(),
+        isUpdatingCheckout: statuses.isUpdatingCheckout(),
+    }));
+    const {
+        billing: { hideSaveToAddressBookCheck, restrictManualAddressEntry },
+        userJourney: { hasAddressLabel },
+    } = useCapabilities();
+
+    if (!config || !customer || !cart) {
+        throw new Error('checkout data is not available');
+    }
+
+    const isGuest = customer.isGuest;
+    const rawAddresses = customer.addresses.filter(
+        (address) => !destinations.isDeliveryOnly(address),
+    );
     const shouldRenderStaticAddress = methodId === 'amazonpay';
     const allFormFields = getFields(values.countryCode);
-    const customFormFields = allFormFields.filter(({ custom }) => custom);
-    const hasCustomFormFields = customFormFields.length > 0;
+    const customOrExtraFields = allFormFields.filter(
+        (field) => field.custom || isExtraField(field),
+    );
+    const hasCustomOrExtraFields = customOrExtraFields.length > 0;
     const editableFormFields =
-        shouldRenderStaticAddress && hasCustomFormFields ? customFormFields : allFormFields;
-    const billingAddresses = isPayPalFastlaneEnabled ? paypalFastlaneAddresses : addresses;
-    const hasAddresses = billingAddresses?.length > 0;
+        shouldRenderStaticAddress && hasCustomOrExtraFields ? customOrExtraFields : allFormFields;
+    const rawBillingAddresses =
+        isGuest && isPayPalFastlaneEnabled ? paypalFastlaneAddresses : rawAddresses;
+
+    const billingAddresses = rawBillingAddresses.map((address) =>
+        decodeAddressLabel(address, hasAddressLabel),
+    );
+
+    const hasAddresses = rawBillingAddresses.length > 0;
     const hasValidCustomerAddress =
         billingAddress &&
         isValidCustomerAddress(
@@ -85,12 +134,16 @@ const BillingForm = ({
             billingAddresses,
             getFields(billingAddress.countryCode),
         );
+    const isUpdating = isUpdatingBillingAddress || isUpdatingCheckout;
+    const { enableOrderComments } = config.checkoutSettings;
+    const shouldShowOrderComments = enableOrderComments && getShippableItemsCount(cart) < 1;
+    const shouldShowSaveAddress = !hideSaveToAddressBookCheck && !isGuest;
 
     const handleSelectAddress = async (address: Partial<Address>) => {
         setIsResettingAddress(true);
 
         try {
-            await updateAddress(address);
+            await updateBillingAddress(address);
         } catch (error) {
             if (error instanceof Error) {
                 onUnhandledError(error);
@@ -101,7 +154,7 @@ const BillingForm = ({
     };
 
     const handleUseNewAddress = () => {
-        handleSelectAddress({});
+        void handleSelectAddress({});
     };
 
     return (
@@ -129,26 +182,28 @@ const BillingForm = ({
                     </Fieldset>
                 )}
 
-                {!hasValidCustomerAddress && (
+                {!restrictManualAddressEntry && !hasValidCustomerAddress && (
                     <AddressFormSkeleton isLoading={isResettingAddress}>
                         <AddressForm
-                            countries={countries}
-                            countriesWithAutocomplete={countriesWithAutocomplete}
                             countryCode={values.countryCode}
                             formFields={editableFormFields}
-                            googleMapsApiKey={googleMapsApiKey}
-                            isFloatingLabelEnabled={isFloatingLabelEnabled}
                             setFieldValue={setFieldValue}
-                            shouldShowSaveAddress={!isGuest}
+                            shouldShowSaveAddress={shouldShowSaveAddress}
+                            type={AddressType.Billing}
                         />
                     </AddressFormSkeleton>
                 )}
             </Fieldset>
 
-            {shouldShowOrderComments && <OrderComments />}
+            {shouldShowOrderComments && (
+                <DigitalOrderComments
+                    key={JSON.stringify([cart.id, customer.id, customer.email])}
+                />
+            )}
 
             <div className="form-actions">
                 <Button
+                    className="body-bold"
                     disabled={isUpdating || isResettingAddress}
                     id="checkout-billing-continue"
                     isLoading={isUpdating || isResettingAddress}
@@ -167,37 +222,15 @@ export default withLanguage(
         handleSubmit: (values, { props: { onSubmit } }) => {
             onSubmit(values);
         },
-        mapPropsToValues: ({ getFields, customerMessage, billingAddress }) => ({
-            ...mapAddressToFormValues(
-                getFields(billingAddress && billingAddress.countryCode),
-                billingAddress,
-            ),
-            orderComment: customerMessage,
-        }),
-        isInitialValid: ({ billingAddress, getFields, language }) =>
-            !!billingAddress &&
-            getAddressFormFieldsValidationSchema({
-                language,
-                formFields: getFields(billingAddress.countryCode),
-            }).isValidSync(billingAddress),
+        mapPropsToValues: ({ getFields, customerMessage, billingAddress }) =>
+            getBillingFormInitialValues(getFields, billingAddress, customerMessage),
+        validateOnMount: true,
         validationSchema: ({
             language,
             getFields,
             methodId,
         }: BillingFormProps & WithLanguageProps) =>
-            methodId === 'amazonpay'
-                ? lazy<Partial<AddressFormValues>>((values) =>
-                      getCustomFormFieldsValidationSchema({
-                          translate: getTranslateAddressError(language),
-                          formFields: getFields(values && values.countryCode),
-                      }),
-                  )
-                : lazy<Partial<AddressFormValues>>((values) =>
-                      getAddressFormFieldsValidationSchema({
-                          language,
-                          formFields: getFields(values && values.countryCode),
-                      }),
-                  ),
+            getBillingFormValidationSchema(language, getFields, methodId),
         enableReinitialize: true,
     })(BillingForm),
 );

@@ -1,21 +1,29 @@
-import { createCheckoutService, createEmbeddedCheckoutMessenger } from '@bigcommerce/checkout-sdk';
-import { BrowserOptions } from '@sentry/browser';
-import React, { Component, ReactNode } from 'react';
+import {
+    createCheckoutService,
+    createEmbeddedCheckoutMessenger,
+} from '@bigcommerce/checkout-sdk/essential';
+import type { BrowserOptions } from '@sentry/browser';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import ReactModal from 'react-modal';
 
-import { AnalyticsProvider } from '@bigcommerce/checkout/analytics';
-import { ExtensionProvider } from '@bigcommerce/checkout/checkout-extension';
-import { ErrorBoundary, ErrorLogger } from '@bigcommerce/checkout/error-handling-utils';
-import { getLanguageService, LocaleProvider } from '@bigcommerce/checkout/locale';
-import { CheckoutProvider } from '@bigcommerce/checkout/payment-integration-api';
+import { ExtensionService } from '@bigcommerce/checkout/checkout-extension';
+import {
+    AnalyticsProvider,
+    CheckoutProvider,
+    ExtensionProvider,
+    LocaleProvider,
+    ThemeProvider,
+} from '@bigcommerce/checkout/contexts';
+import { ErrorBoundary } from '@bigcommerce/checkout/error-handling-utils';
+import { getLanguageService } from '@bigcommerce/checkout/locale';
 
 import '../../scss/App.scss';
 
 import { createErrorLogger } from '../common/error';
 import { createEmbeddedCheckoutStylesheet } from '../embeddedCheckout';
-import { AccountService, CreatedCustomer, SignUpFormValues } from '../guestSignup';
+import { AccountService, type CreatedCustomer, type SignUpFormValues } from '../guestSignup';
 
-import OrderConfirmation from './OrderConfirmation';
+import { OrderConfirmation, type OrderPermalinkStatus } from './OrderConfirmation';
 
 export interface OrderConfirmationAppProps {
     containerId: string;
@@ -23,71 +31,82 @@ export interface OrderConfirmationAppProps {
     publicPath?: string;
     sentryConfig?: BrowserOptions;
     sentrySampleRate?: number;
+    permalinkStatus?: OrderPermalinkStatus | null;
 }
 
-class OrderConfirmationApp extends Component<OrderConfirmationAppProps> {
-    private accountService = new AccountService();
-    private checkoutService = createCheckoutService({
-        locale: getLanguageService().getLocale(),
-        shouldWarnMutation: process.env.NODE_ENV === 'development',
-    });
-    private embeddedStylesheet = createEmbeddedCheckoutStylesheet();
-    private errorLogger: ErrorLogger;
+const OrderConfirmationApp: React.FC<OrderConfirmationAppProps> = ({
+    containerId,
+    orderId,
+    publicPath,
+    sentryConfig,
+    sentrySampleRate,
+    permalinkStatus,
+}) => {
+    const accountService = useMemo(() => new AccountService(), []);
+    const errorLogger = useMemo(
+        () =>
+            createErrorLogger(
+                { sentry: sentryConfig },
+                {
+                    errorTypes: ['UnrecoverableError'],
+                    publicPath,
+                    sampleRate: sentrySampleRate || 0.1,
+                },
+            ),
+        [],
+    );
+    const languageService = useMemo(() => getLanguageService(), []);
+    const checkoutService = useMemo(
+        () =>
+            createCheckoutService({
+                locale: languageService.getLocale(),
+                shouldWarnMutation: process.env.NODE_ENV === 'development',
+                errorLogger,
+            }),
+        [],
+    );
+    const extensionService = useMemo(() => new ExtensionService(checkoutService, errorLogger), []);
+    const embeddedStylesheet = useMemo(() => createEmbeddedCheckoutStylesheet(), []);
 
-    constructor(props: Readonly<OrderConfirmationAppProps>) {
-        super(props);
-
-        this.errorLogger = createErrorLogger(
-            { sentry: props.sentryConfig },
-            {
-                errorTypes: ['UnrecoverableError'],
-                publicPath: props.publicPath,
-                sampleRate: props.sentrySampleRate ? props.sentrySampleRate : 0.1,
-            },
-        );
-    }
-
-    componentDidMount(): void {
-        const { containerId } = this.props;
-
+    useEffect(() => {
         ReactModal.setAppElement(`#${containerId}`);
-    }
+    }, []);
 
-    render(): ReactNode {
-        return (
-            <ErrorBoundary logger={this.errorLogger}>
-                <LocaleProvider checkoutService={this.checkoutService}>
-                    <CheckoutProvider checkoutService={this.checkoutService}>
-                        <AnalyticsProvider checkoutService={this.checkoutService}>
-                            <ExtensionProvider checkoutService={this.checkoutService}>
+    const createAccount = useCallback(
+        ({ password, confirmPassword }: SignUpFormValues): Promise<CreatedCustomer> => {
+            return accountService.create({
+                orderId,
+                newsletter: false,
+                password,
+                confirmPassword,
+            });
+        },
+        [accountService, orderId],
+    );
+
+    return (
+        <ErrorBoundary errorLogger={errorLogger}>
+            <LocaleProvider checkoutService={checkoutService} languageService={languageService}>
+                <CheckoutProvider checkoutService={checkoutService} errorLogger={errorLogger}>
+                    <AnalyticsProvider checkoutService={checkoutService}>
+                        <ExtensionProvider extensionService={extensionService}>
+                            <ThemeProvider>
                                 <OrderConfirmation
-                                    {...this.props}
-                                    createAccount={this.createAccount}
+                                    containerId={containerId}
+                                    createAccount={createAccount}
                                     createEmbeddedMessenger={createEmbeddedCheckoutMessenger}
-                                    embeddedStylesheet={this.embeddedStylesheet}
-                                    errorLogger={this.errorLogger}
+                                    embeddedStylesheet={embeddedStylesheet}
+                                    errorLogger={errorLogger}
+                                    orderId={orderId}
+                                    permalinkStatus={permalinkStatus}
                                 />
-                            </ExtensionProvider>
-                        </AnalyticsProvider>
-                    </CheckoutProvider>
-                </LocaleProvider>
-            </ErrorBoundary>
-        );
-    }
-
-    private createAccount: (values: SignUpFormValues) => Promise<CreatedCustomer> = ({
-        password,
-        confirmPassword,
-    }) => {
-        const { orderId } = this.props;
-
-        return this.accountService.create({
-            orderId,
-            newsletter: false,
-            password,
-            confirmPassword,
-        });
-    };
-}
+                            </ThemeProvider>
+                        </ExtensionProvider>
+                    </AnalyticsProvider>
+                </CheckoutProvider>
+            </LocaleProvider>
+        </ErrorBoundary>
+    );
+};
 
 export default OrderConfirmationApp;

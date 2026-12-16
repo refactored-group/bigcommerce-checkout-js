@@ -1,15 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Field, FieldProps, Formik } from 'formik';
+import { Field, type FieldProps, Formik } from 'formik';
 import { noop } from 'lodash';
 import React from 'react';
-import { Omit } from 'utility-types';
+import { type Omit } from 'utility-types';
 
-import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
+import { LocaleContext, type LocaleContextType } from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
 import { getInstruments, getStoreConfig } from '@bigcommerce/checkout/test-mocks';
 
 import {
@@ -19,7 +16,9 @@ import {
     isSepaInstrument,
 } from '../../guards';
 
-import AccountInstrumentSelect, { AccountInstrumentSelectProps } from './AccountInstrumentSelect';
+import AccountInstrumentSelect, {
+    type AccountInstrumentSelectProps,
+} from './AccountInstrumentSelect';
 
 describe('AccountInstrumentSelect', () => {
     let defaultProps: Omit<AccountInstrumentSelectProps, keyof FieldProps<string>>;
@@ -162,7 +161,7 @@ describe('AccountInstrumentSelect', () => {
     });
 
     it('cleans the instrumentId when the component unmounts', async () => {
-        jest.useFakeTimers();
+        jest.useFakeTimers({ legacyFakeTimers: true });
 
         const submit = jest.fn();
 
@@ -200,8 +199,7 @@ describe('AccountInstrumentSelect', () => {
             <Component selectedInstrumentId={defaultProps.selectedInstrumentId} show={true} />,
         );
 
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-        screen.getByRole('form').submit();
+        fireEvent.submit(screen.getByRole('form'));
 
         await new Promise((resolve) => process.nextTick(resolve));
 
@@ -215,8 +213,7 @@ describe('AccountInstrumentSelect', () => {
 
         jest.runOnlyPendingTimers();
 
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-        screen.getByRole('form').submit();
+        fireEvent.submit(screen.getByRole('form'));
 
         await new Promise((resolve) => process.nextTick(resolve));
 

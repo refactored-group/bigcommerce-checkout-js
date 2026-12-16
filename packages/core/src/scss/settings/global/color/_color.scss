@@ -30,6 +30,7 @@ $color-primaryDarker:               #000;
 $color-secondary:                   #fff;
 $color-secondaryDark:               $color-greyLightest;
 $color-secondaryDarker:             $color-greyLighter;
+$color-secondaryDarkest:            #757575;
 
 $color-highlight:                   #4496f6;
 $color-highlightDark:               darken($color-highlight, 15%);
@@ -38,17 +39,20 @@ $color-highlightDarker:             darken($color-highlight, 25%);
 // States
 // -----------------------------------------------------------------------------
 
-$color-error:                       #ed6a6a;
-$color-errorLight:                  #fbeeee;
+$color-error:                       #d14343;
+$color-errorLight:                  #fff0f1;
 
 $color-info:                        #5f5f5f;
 $color-infoLight:                   #f5f5f5;
 
-$color-success:                     #51a551;
-$color-successLight:                #dfefdc;
+$color-success:                     #004d0d;
+$color-successLight:                #d3f5d9;
+$color-successDark:                 #16a34a;
+$color-successDarker:               #15803d;
 
 $color-warning:                     #d1a162;
 $color-warningLight:                #fbf7ee;
+$color-warningDark:                 #b45309;
 
 // Text
 // -----------------------------------------------------------------------------
@@ -81,4 +85,5 @@ $color-orderVerificationRequired:   #e89fae;
 //
 // -----------------------------------------------------------------------------
 
-$color-errorLighter:                #fffafa;
+$color-errorLighter:                #fdf5f5;
+$color-totalSavingsHighlight:       #2AAB3F;

@@ -1,6 +1,10 @@
-import { CheckoutSelectors, ShippingInitializeOptions, ShippingRequestOptions } from '@bigcommerce/checkout-sdk';
+import {
+    type CheckoutSelectors,
+    type ShippingInitializeOptions,
+    type ShippingRequestOptions,
+} from '@bigcommerce/checkout-sdk';
 import { noop } from 'lodash';
-import React, { PureComponent, ReactNode } from 'react';
+import React, { type FC, useEffect } from 'react';
 
 export interface StripeupeShippingAddressProps {
     methodId?: string;
@@ -9,46 +13,44 @@ export interface StripeupeShippingAddressProps {
     onUnhandledError?(error: Error): void;
 }
 
-class StripeShippingAddressDisplay extends PureComponent<StripeupeShippingAddressProps> {
-    async componentDidMount(): Promise<void> {
-        const {
-            initialize,
-            methodId,
-            onUnhandledError = noop,
-        } = this.props;
+const StripeShippingAddressDisplay: FC<StripeupeShippingAddressProps> = ({
+    methodId,
+    initialize,
+    deinitialize,
+    onUnhandledError = noop,
+}) => {
+    useEffect(() => {
+        const runInitialize = async () => {
+            try {
+                await initialize({ methodId });
+            } catch (error) {
+                onUnhandledError(error);
+            }
+        };
 
-        try {
-            await initialize({ methodId });
-        } catch (error) {
-            onUnhandledError(error);
-        }
-    }
+        void runInitialize();
 
-    async componentWillUnmount(): Promise<void> {
-        const {
-            deinitialize,
-            methodId,
-            onUnhandledError = noop,
-        } = this.props;
+        return () => {
+            const runDeinitialize = async () => {
+                try {
+                    await deinitialize({ methodId });
+                } catch (error) {
+                    onUnhandledError(error);
+                }
+            };
 
-        try {
-            await deinitialize({ methodId });
-        } catch (error) {
-            onUnhandledError(error);
-        }
-    }
+            void runDeinitialize();
+        };
+    }, []);
 
-    render(): ReactNode {
-
-        return (
-            <>
-                <div className="stepHeader" style={ { padding: 0 } }>
-                    <div id="StripeUpeShipping" style={ { width: '100%' } } />
-                </div>
-                <br />
-            </>
-        );
-    }
-}
+    return (
+        <>
+            <div className="stepHeader" style={{ padding: 0 }}>
+                <div id="StripeUpeShipping" style={{ width: '100%' }} />
+            </div>
+            <br />
+        </>
+    );
+};
 
 export default StripeShippingAddressDisplay;

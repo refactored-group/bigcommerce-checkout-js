@@ -1,43 +1,31 @@
-import React, { ComponentType, FunctionComponent } from 'react';
+import React, { type ComponentType, type FunctionComponent } from 'react';
 
-import { OrderSummaryProps, OrderSummarySubtotalsProps } from '../order';
+import { type OrderSummarySubtotalsProps } from '../coupon';
+import { type OrderSummaryProps } from '../order';
 
-import { WithCheckoutCartSummaryProps } from './CartSummary';
+import { type WithCheckoutCartSummaryProps } from './CartSummary';
 import mapToOrderSummarySubtotalsProps from './mapToOrderSummarySubtotalsProps';
-import Redeemable from './Redeemable';
 
 export default function withRedeemable(
     OriginalComponent: ComponentType<OrderSummaryProps & OrderSummarySubtotalsProps>,
-): FunctionComponent<WithCheckoutCartSummaryProps & { headerLink?: any }> {
+): FunctionComponent<WithCheckoutCartSummaryProps & { headerLink?: any; showHeader?: boolean }> {
     return (props) => {
         const {
             checkout,
             storeCurrency,
             shopperCurrency,
             headerLink,
-            onRemovedCoupon,
-            onRemovedGiftCertificate,
+            showHeader,
             storeCreditAmount,
-            ...redeemableProps
         } = props;
 
         return (
             <OriginalComponent
                 {...mapToOrderSummarySubtotalsProps(checkout)}
-                additionalLineItems={
-                    <Redeemable
-                        {...{
-                            ...redeemableProps,
-                            onRemovedCoupon,
-                            onRemovedGiftCertificate,
-                        }}
-                    />
-                }
                 headerLink={headerLink}
                 lineItems={checkout.cart.lineItems}
-                onRemovedCoupon={onRemovedCoupon}
-                onRemovedGiftCertificate={onRemovedGiftCertificate}
                 shopperCurrency={shopperCurrency}
+                showHeader={showHeader}
                 storeCreditAmount={storeCreditAmount}
                 storeCurrency={storeCurrency}
                 total={checkout.outstandingBalance}

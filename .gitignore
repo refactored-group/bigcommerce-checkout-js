@@ -1,6 +1,10 @@
+.env
 .idea
 .vscode
 .DS_Store
+.nx/cache
+.nx/workspace-data
+*.tsbuildinfo
 junit.xml
 __temp__
 node_modules
@@ -11,8 +15,7 @@ coverage
 /packages/payment-integration-test-framework/report
 /packages/payment-integration-test-framework/screenshots
 /packages/payment-integration-test-framework/videos
-dist
-.env
+/dist/
 *.swp
 *.swo
 /packages/test-framework/report
@@ -27,3 +30,6 @@ dist
 
 # Conductor setup wizard progress marker
 conductor/setup_state.json
+
+# Python checkout release helpers
+__pycache__/

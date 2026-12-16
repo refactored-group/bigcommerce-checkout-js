@@ -1,19 +1,17 @@
 import {
-    AdyenCreditCardComponentOptions,
-    AdyenIdealComponentOptions,
-    AdyenValidationState,
-    CardInstrument,
-    PaymentInitializeOptions,
+    type AdyenCreditCardComponentOptions,
+    type AdyenIdealComponentOptions,
+    type AdyenValidationState,
+    type CardInstrument,
+    type PaymentInitializeOptions,
 } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, useCallback, useRef, useState } from 'react';
+import { createAdyenV2PaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/adyen';
+import React, { type FunctionComponent, useCallback, useRef, useState } from 'react';
 
-import { HostedWidgetComponentProps } from '@bigcommerce/checkout/hosted-widget-integration';
-import { LocaleProvider } from '@bigcommerce/checkout/locale';
+import { type HostedWidgetComponentProps } from '@bigcommerce/checkout/hosted-widget-integration';
 import {
-    CheckoutContext,
-    PaymentFormContext,
-    PaymentMethodProps,
-    PaymentMethodResolveId,
+    type PaymentMethodProps,
+    type PaymentMethodResolveId,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
 import { FormContext, LoadingOverlay } from '@bigcommerce/checkout/ui';
@@ -74,7 +72,7 @@ const AdyenV2PaymentMethod: FunctionComponent<PaymentMethodProps> = ({
         ref.current.cancelAdditionalAction = undefined;
     }, []);
 
-    const onLoad = useCallback((cancel?) => {
+    const onLoad = useCallback((cancel?: any) => {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         ref.current.cancelAdditionalAction = cancel;
     }, []);
@@ -107,6 +105,7 @@ const AdyenV2PaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
             return checkoutService.initializePayment({
                 ...options,
+                integrations: [createAdyenV2PaymentStrategy],
                 adyenv2: {
                     cardVerificationContainerId:
                         selectedInstrumentId && cardVerificationContainerId,
@@ -183,30 +182,24 @@ const AdyenV2PaymentMethod: FunctionComponent<PaymentMethodProps> = ({
 
     return (
         <FormContext.Provider value={formContextProps}>
-            <CheckoutContext.Provider value={{ checkoutState, checkoutService }}>
-                <LocaleProvider checkoutService={checkoutService}>
-                    <PaymentFormContext.Provider value={{ paymentForm }}>
-                        <LoadingOverlay hideContentWhenLoading isLoading={isLoading}>
-                            <AdyenV2Form
-                                {...rest}
-                                additionalActionContainerId={additionalActionContainerId}
-                                cancelAdditionalActionModalFlow={cancelAdditionalActionModalFlow}
-                                checkoutService={checkoutService}
-                                checkoutState={checkoutState}
-                                containerId={containerId}
-                                initializePayment={initializeAdyenPayment}
-                                isAccountInstrument={isAccountInstrument()}
-                                language={language}
-                                method={method}
-                                paymentForm={paymentForm}
-                                shouldHideInstrumentExpiryDate={shouldHideInstrumentExpiryDate}
-                                showAdditionalActionContent={showAdditionalActionContent}
-                                validateInstrument={validateInstrument}
-                            />
-                        </LoadingOverlay>
-                    </PaymentFormContext.Provider>
-                </LocaleProvider>
-            </CheckoutContext.Provider>
+            <LoadingOverlay hideContentWhenLoading isLoading={isLoading}>
+                <AdyenV2Form
+                    {...rest}
+                    additionalActionContainerId={additionalActionContainerId}
+                    cancelAdditionalActionModalFlow={cancelAdditionalActionModalFlow}
+                    checkoutService={checkoutService}
+                    checkoutState={checkoutState}
+                    containerId={containerId}
+                    initializePayment={initializeAdyenPayment}
+                    isAccountInstrument={isAccountInstrument()}
+                    language={language}
+                    method={method}
+                    paymentForm={paymentForm}
+                    shouldHideInstrumentExpiryDate={shouldHideInstrumentExpiryDate}
+                    showAdditionalActionContent={showAdditionalActionContent}
+                    validateInstrument={validateInstrument}
+                />
+            </LoadingOverlay>
         </FormContext.Provider>
     );
 };

@@ -26,15 +26,6 @@
             containerId: 'micro-app-ng-checkout',
         };
     </script>
-    <script src="<%= localhostUrl %>/auto-loader.js" type="text/javascript"></script>
-    <script type="text/javascript">
-        (function () {
-            window.checkout.renderOrderConfirmation({
-                containerId: 'micro-app-ng-checkout',
-                orderId: '<%= orderId %>',
-                sentryConfig: null,
-            });
-        })();
-    </script>
-    </body>
+    <script src="<%= localhostUrl %>/auto-loader-<%= appVersion %>.js" type="text/javascript"></script>
+</body>
 </html>

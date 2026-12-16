@@ -1,76 +1,58 @@
-import {
-    Address,
-    CheckoutParams,
-    CheckoutSelectors,
-    Consignment,
-    Country,
-    CustomerAddress,
-    CustomerRequestOptions,
-    FormField,
-    RequestOptions,
-    ShippingInitializeOptions,
-    ShippingRequestOptions,
-} from '@bigcommerce/checkout-sdk';
-import { FormikProps } from 'formik';
-import { debounce, isEqual, noop } from 'lodash';
-import React, { PureComponent, ReactNode } from 'react';
+import { type Address, type FormField } from '@bigcommerce/checkout-sdk';
+import { type FormikProps } from 'formik';
+import { debounce, type DebouncedFunc, isEqual, noop } from 'lodash';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { lazy, object } from 'yup';
 
-import { withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-import { FormContext } from '@bigcommerce/checkout/ui';
+import { useCapabilities, useThemeContext } from '@bigcommerce/checkout/contexts';
+import { withLanguage, type WithLanguageProps } from '@bigcommerce/checkout/locale';
+import { Fieldset, Form } from '@bigcommerce/checkout/ui';
 
 import {
-    AddressFormValues,
+    type AddressFormValues,
+    decodeAddressLabel,
+    getAddressExtraFields,
     getAddressFormFieldsValidationSchema,
     getTranslateAddressError,
     isEqualAddress,
     mapAddressFromFormValues,
     mapAddressToFormValues,
 } from '../address';
+import { useBillingDestinations } from '../checkout/billingDestinations';
+import { isErrorWithType } from '../common/error';
 import { withFormikExtended } from '../common/form';
-import { getCustomFormFieldsValidationSchema } from '../formFields';
+import {
+    getAddressExtraFieldsValidationSchema,
+    getCustomFormFieldsValidationSchema,
+} from '../formFields';
 import stripFFLFromCheckoutNotes from '../order/stripFFLFromCheckoutNotes';
 import { PaymentMethodId } from '../payment/paymentMethod';
-import { Fieldset, Form } from '../ui/form';
 
 import BillingSameAsShippingField from './BillingSameAsShippingField';
 import hasSelectedShippingOptions from './hasSelectedShippingOptions';
+import { useShipping } from './hooks/useShipping';
+import { useShippingComment } from './hooks/useShippingComment';
+import isSelectedShippingOptionValid from './isSelectedShippingOptionValid';
 import ShippingAddress from './ShippingAddress';
 import { SHIPPING_ADDRESS_FIELDS } from './ShippingAddressFields';
 import ShippingFormFooter from './ShippingFormFooter';
 
 export interface SingleShippingFormProps {
-    addresses: CustomerAddress[];
     isBillingSameAsShipping: boolean;
     cartHasChanged: boolean;
-    consignments: Consignment[];
-    countries: Country[];
-    countriesWithAutocomplete: string[];
     customerMessage: string;
     orderCommentDraft?: string;
-    googleMapsApiKey?: string;
-    isLoading: boolean;
-    isShippingStepPending: boolean;
-    isMultiShippingMode: boolean;
+    onOrderCommentChange?(value: string): void;
+    hasAddressLabel: boolean;
     methodId?: string;
     shippingAddress?: Address;
     shippingAutosaveDelay?: number;
-    shouldShowSaveAddress?: boolean;
-    shouldShowOrderComments: boolean;
-    isFloatingLabelEnabled?: boolean;
     isInitialValueLoaded: boolean;
-    deinitialize(options: ShippingRequestOptions): Promise<CheckoutSelectors>;
-    deleteConsignments(): Promise<Address | undefined>;
+    shippingFormRenderTimestamp?: number;
     getFields(countryCode?: string): FormField[];
-    initialize(options: ShippingInitializeOptions): Promise<CheckoutSelectors>;
+    onSavedAddressSelect?(address?: Address): void;
     onSubmit(values: SingleShippingFormValues): void;
-    onOrderCommentChange?(value: string): void;
     onUnhandledError?(error: Error): void;
-    signOut(options?: CustomerRequestOptions): void;
-    updateAddress(
-        address: Partial<Address>,
-        options?: RequestOptions<CheckoutParams>,
-    ): Promise<CheckoutSelectors>;
 }
 
 export interface SingleShippingFormValues {
@@ -79,16 +61,10 @@ export interface SingleShippingFormValues {
     orderComment: string;
 }
 
-interface SingleShippingFormState {
-    isResettingAddress: boolean;
-    isUpdatingShippingData: boolean;
-    hasRequestedShippingOptions: boolean;
-}
-
 function shouldHaveCustomValidation(methodId?: string): boolean {
     const methodIdsWithoutCustomValidation: string[] = [
         PaymentMethodId.BraintreeAcceleratedCheckout,
-        PaymentMethodId.PayPalCommerceAcceleratedCheckout
+        PaymentMethodId.PayPalCommerceAcceleratedCheckout,
     ];
 
     return Boolean(methodId && !methodIdsWithoutCustomValidation.includes(methodId));
@@ -96,49 +72,71 @@ function shouldHaveCustomValidation(methodId?: string): boolean {
 
 export const SHIPPING_AUTOSAVE_DELAY = 1700;
 
-class SingleShippingForm extends PureComponent<
+const PAYMENT_METHOD_VALID = ['amazonpay'];
+
+const SingleShippingForm: React.FC<
     SingleShippingFormProps & WithLanguageProps & FormikProps<SingleShippingFormValues>
-> {
-    static contextType = FormContext;
+> = ({
+    cartHasChanged,
+    customerMessage,
+    orderCommentDraft,
+    onOrderCommentChange,
+    getFields,
+    hasAddressLabel,
+    isBillingSameAsShipping,
+    isInitialValueLoaded,
+    isValid,
+    methodId,
+    onSavedAddressSelect,
+    onUnhandledError = noop,
+    setFieldValue,
+    setValues,
+    shippingAddress,
+    shippingAutosaveDelay = SHIPPING_AUTOSAVE_DELAY,
+    shippingFormRenderTimestamp,
+    values,
+}) => {
+    const destinations = useBillingDestinations();
+    const {
+        shipping: { hideBillingSameAsShippingCheck },
+    } = useCapabilities();
+    const { enhancedThemeV1 } = useThemeContext();
 
-    state: SingleShippingFormState = {
-        isResettingAddress: false,
-        isUpdatingShippingData: false,
-        hasRequestedShippingOptions: false,
-    };
+    useShippingComment(orderCommentDraft ?? stripFFLFromCheckoutNotes(customerMessage));
 
-    private debouncedUpdateAddress: any;
-    private isUnmounted = false;
+    const {
+        consignments,
+        deinitializeShippingMethod: deinitialize,
+        deleteConsignments,
+        initializeShippingMethod: initialize,
+        isLoading,
+        isShippingStepPending,
+        defaultShippingExpectationMessage,
+        shouldShowOrderComments,
+        updateShippingAddress: updateAddress,
+    } = useShipping();
 
-    componentDidUpdate(previousProps: SingleShippingFormProps & FormikProps<SingleShippingFormValues>): void {
-        const previousSeed = previousProps.orderCommentDraft ??
-            stripFFLFromCheckoutNotes(previousProps.customerMessage);
-        const nextSeed = this.props.orderCommentDraft ??
-            stripFFLFromCheckoutNotes(this.props.customerMessage);
+    const propsRef = useRef({ values, shippingAddress, isValid });
+    const debouncedUpdateAddressRef = useRef<
+        | DebouncedFunc<(address: Address, includeShippingOptions: boolean) => Promise<void>>
+        | undefined
+    >(undefined);
 
-        if (
-            previousSeed !== nextSeed &&
-            this.props.values.orderComment === previousSeed
-        ) {
-            this.props.setFieldValue('orderComment', nextSeed, false);
-        }
-    }
+    propsRef.current = { values, shippingAddress, isValid };
 
-    componentWillUnmount(): void {
-        this.isUnmounted = true;
-        this.debouncedUpdateAddress.cancel();
-    }
+    const [isResettingAddress, setIsResettingAddress] = useState(false);
+    const [isUpdatingShippingData, setIsUpdatingShippingData] = useState(false);
+    const [hasRequestedShippingOptions, setHasRequestedShippingOptions] = useState(false);
 
-    constructor(
-        props: SingleShippingFormProps & WithLanguageProps & FormikProps<SingleShippingFormValues>,
-    ) {
-        super(props);
+    const stateOrProvinceCodeFormField = useMemo(() => {
+        return getFields(values.shippingAddress?.countryCode).find(
+            ({ name }) => name === 'stateOrProvinceCode',
+        );
+    }, [getFields, values.shippingAddress?.countryCode]);
 
-        const { updateAddress } = this.props;
-
-        this.debouncedUpdateAddress = debounce(
+    useEffect(() => {
+        debouncedUpdateAddressRef.current = debounce(
             async (address: Address, includeShippingOptions: boolean) => {
-                if (this.isUnmounted) { return; }
                 try {
                     await updateAddress(address, {
                         params: {
@@ -148,111 +146,95 @@ class SingleShippingForm extends PureComponent<
                         },
                     });
 
-                    if (includeShippingOptions && !this.isUnmounted) {
-                        this.setState({ hasRequestedShippingOptions: true });
+                    if (includeShippingOptions) {
+                        setHasRequestedShippingOptions(true);
+                    }
+                } catch (error) {
+                    if (isErrorWithType(error) && error.type === 'empty_cart') {
+                        return onUnhandledError(error);
                     }
                 } finally {
-                    if (!this.isUnmounted) {
-                        this.setState({ isUpdatingShippingData: false });
-                    }
+                    setIsUpdatingShippingData(false);
                 }
             },
-            props.shippingAutosaveDelay ?? SHIPPING_AUTOSAVE_DELAY,
-        );
-    }
-
-    render(): ReactNode {
-        const {
-            addresses,
-            cartHasChanged,
-            isInitialValueLoaded,
-            isLoading,
-            onUnhandledError,
-            methodId,
-            shouldShowSaveAddress,
-            countries,
-            countriesWithAutocomplete,
-            googleMapsApiKey,
-            shippingAddress,
-            consignments,
-            shouldShowOrderComments,
-            onOrderCommentChange,
-            initialize,
-            isValid,
-            deinitialize,
-            values: { shippingAddress: addressForm },
-            isShippingStepPending,
-            isFloatingLabelEnabled,
-        } = this.props;
-
-        const { isResettingAddress, isUpdatingShippingData, hasRequestedShippingOptions } =
-            this.state;
-
-        const PAYMENT_METHOD_VALID = ['amazonpay'];
-        const shouldShowBillingSameAsShipping = !PAYMENT_METHOD_VALID.some(
-            (method) => method === methodId,
+            shippingAutosaveDelay,
         );
 
-        return (
-            <Form autoComplete="on">
-                <Fieldset>
-                    <ShippingAddress
-                        addresses={addresses}
-                        consignments={consignments}
-                        countries={countries}
-                        countriesWithAutocomplete={countriesWithAutocomplete}
-                        deinitialize={deinitialize}
-                        formFields={this.getFields(addressForm && addressForm.countryCode)}
-                        googleMapsApiKey={googleMapsApiKey}
-                        hasRequestedShippingOptions={hasRequestedShippingOptions}
-                        initialize={initialize}
-                        isFloatingLabelEnabled={isFloatingLabelEnabled}
-                        isLoading={isResettingAddress}
-                        isShippingStepPending={isShippingStepPending}
-                        methodId={methodId}
-                        onAddressSelect={this.handleAddressSelect}
-                        onFieldChange={this.handleFieldChange}
-                        onUnhandledError={onUnhandledError}
-                        onUseNewAddress={this.onUseNewAddress}
-                        shippingAddress={shippingAddress}
-                        shouldShowSaveAddress={shouldShowSaveAddress}
-                    />
-                    {shouldShowBillingSameAsShipping && (
-                        <div className="form-body">
-                            <BillingSameAsShippingField />
-                        </div>
-                    )}
-                </Fieldset>
+        return () => {
+            debouncedUpdateAddressRef.current?.cancel();
+        };
+    }, []);
 
-                <ShippingFormFooter
-                    cartHasChanged={cartHasChanged}
-                    isInitialValueLoaded={isInitialValueLoaded}
-                    isLoading={isLoading || isUpdatingShippingData}
-                    isMultiShippingMode={false}
-                    shouldDisableSubmit={this.shouldDisableSubmit()}
-                    shouldShowOrderComments={shouldShowOrderComments}
-                    shouldShowShippingOptions={isValid}
-                    onOrderCommentChange={onOrderCommentChange}
-                />
-            </Form>
-        );
-    }
+    useEffect(() => {
+        // Workaround for a bug found during manual testing:
+        // When the shipping step first loads, the `stateOrProvinceCode` field may not be there.
+        // It later appears with an empty value if the selected country has states/provinces.
+        // To address this, we manually set `stateOrProvinceCode` in Formik.
+        if (
+            stateOrProvinceCodeFormField &&
+            shippingAddress?.stateOrProvinceCode &&
+            !values.shippingAddress?.stateOrProvinceCode &&
+            shippingAddress?.countryCode === values.shippingAddress?.countryCode
+        ) {
+            setFieldValue(
+                'shippingAddress.stateOrProvinceCode',
+                shippingAddress.stateOrProvinceCode,
+            );
+        }
+    }, [
+        stateOrProvinceCodeFormField,
+        shippingAddress?.countryCode,
+        shippingAddress?.stateOrProvinceCode,
+        values.shippingAddress?.countryCode,
+        values.shippingAddress?.stateOrProvinceCode,
+    ]);
 
-    private shouldDisableSubmit: () => boolean = () => {
-        const { isLoading, consignments, isValid } = this.props;
+    useEffect(() => {
+        if (shippingFormRenderTimestamp) {
+            setValues({
+                billingSameAsShipping: isBillingSameAsShipping,
+                orderComment: values.orderComment,
+                shippingAddress: mapAddressToFormValues(
+                    getFields(shippingAddress?.countryCode),
+                    decodeAddressLabel(shippingAddress, hasAddressLabel),
+                ),
+            });
+        }
+    }, [shippingFormRenderTimestamp]);
 
-        const { isUpdatingShippingData } = this.state;
+    const updateAddressWithFormData = (includeShippingOptions: boolean) => {
+        const { values: currentValues, shippingAddress: currentShippingAddress } = propsRef.current;
+        const addressForm = currentValues.shippingAddress;
+        const updatedShippingAddress = addressForm && mapAddressFromFormValues(addressForm);
 
-        if (!isValid) {
-            return false;
+        let newIncludeShippingOptions = includeShippingOptions;
+
+        if (Array.isArray(currentShippingAddress?.customFields)) {
+            newIncludeShippingOptions =
+                !isEqual(
+                    currentShippingAddress?.customFields,
+                    updatedShippingAddress?.customFields,
+                ) || includeShippingOptions;
         }
 
-        return isLoading || isUpdatingShippingData || !hasSelectedShippingOptions(consignments);
+        newIncludeShippingOptions =
+            !isEqual(
+                getAddressExtraFields(currentShippingAddress),
+                getAddressExtraFields(updatedShippingAddress),
+            ) || newIncludeShippingOptions;
+
+        if (
+            !updatedShippingAddress ||
+            isEqualAddress(updatedShippingAddress, currentShippingAddress)
+        ) {
+            return;
+        }
+
+        setIsUpdatingShippingData(true);
+        debouncedUpdateAddressRef.current?.(updatedShippingAddress, newIncludeShippingOptions);
     };
 
-    private handleFieldChange: (name: string) => void = async (name) => {
-        const { setFieldValue } = this.props;
-
+    const handleFieldChange = async (name: string) => {
         if (name === 'countryCode') {
             setFieldValue('shippingAddress.stateOrProvince', '');
             setFieldValue('shippingAddress.stateOrProvinceCode', '');
@@ -261,92 +243,113 @@ class SingleShippingForm extends PureComponent<
         // Enqueue the following code to run after Formik has run validation
         await new Promise((resolve) => setTimeout(resolve));
 
+        if (!propsRef.current.isValid) {
+            return;
+        }
+
         const isShippingField = SHIPPING_ADDRESS_FIELDS.includes(name);
 
-        const { hasRequestedShippingOptions } = this.state;
-
-        const { isValid } = this.props;
-
-        if (!isValid) {
-            return;
-        }
-
-        this.updateAddressWithFormData(isShippingField || !hasRequestedShippingOptions);
+        updateAddressWithFormData(isShippingField || !hasRequestedShippingOptions);
     };
 
-    private updateAddressWithFormData(includeShippingOptions: boolean) {
-        const {
-            shippingAddress,
-            values: { shippingAddress: addressForm },
-        } = this.props;
-
-        const updatedShippingAddress = addressForm && mapAddressFromFormValues(addressForm);
-
-        if (Array.isArray(shippingAddress?.customFields)) {
-            includeShippingOptions = !isEqual(
-                shippingAddress?.customFields,
-                updatedShippingAddress?.customFields
-            ) || includeShippingOptions;
-        }
-
-        if (!updatedShippingAddress || isEqualAddress(updatedShippingAddress, shippingAddress)) {
-            return;
-        }
-
-        this.setState({ isUpdatingShippingData: true });
-        this.debouncedUpdateAddress(updatedShippingAddress, includeShippingOptions);
-    }
-
-    private handleAddressSelect: (address: Address) => void = async (address) => {
-        const { updateAddress, onUnhandledError = noop, values, setValues } = this.props;
-
-        this.setState({ isResettingAddress: true });
+    const handleAddressSelect = async (address: Address) => {
+        setIsResettingAddress(true);
 
         try {
             await updateAddress(address);
+            onSavedAddressSelect?.(address);
 
             setValues({
-                ...values,
-                shippingAddress: mapAddressToFormValues(
-                    this.getFields(address.countryCode),
-                    address,
-                ),
+                ...propsRef.current.values,
+                shippingAddress: mapAddressToFormValues(getFields(address.countryCode), address),
             });
         } catch (error) {
             onUnhandledError(error);
         } finally {
-            this.setState({ isResettingAddress: false });
+            setIsResettingAddress(false);
         }
     };
 
-    private onUseNewAddress: () => void = async () => {
-        const { deleteConsignments, onUnhandledError = noop, setValues, values } = this.props;
-
-        this.setState({ isResettingAddress: true });
+    const handleUseNewAddress = async () => {
+        setIsResettingAddress(true);
 
         try {
             const address = await deleteConsignments();
 
+            onSavedAddressSelect?.();
+
+            const decoded = decodeAddressLabel(address, hasAddressLabel);
+
             setValues({
-                ...values,
-                shippingAddress: mapAddressToFormValues(
-                    this.getFields(address && address.countryCode),
-                    address,
-                ),
+                ...propsRef.current.values,
+                shippingAddress: mapAddressToFormValues(getFields(decoded?.countryCode), decoded),
             });
-        } catch (e) {
-            onUnhandledError(e);
+        } catch (error) {
+            onUnhandledError(error);
         } finally {
-            this.setState({ isResettingAddress: false });
+            setIsResettingAddress(false);
         }
     };
 
-    private getFields(countryCode: string | undefined): FormField[] {
-        const { getFields } = this.props;
+    const shouldDisableSubmit = () => {
+        if (!isValid) {
+            return false;
+        }
 
-        return getFields(countryCode);
-    }
-}
+        return (
+            isLoading ||
+            isUpdatingShippingData ||
+            !hasSelectedShippingOptions(consignments) ||
+            !isSelectedShippingOptionValid(consignments)
+        );
+    };
+
+    const shouldShowBillingSameAsShipping =
+        destinations.allowReuse &&
+        !hideBillingSameAsShippingCheck &&
+        !enhancedThemeV1 &&
+        !PAYMENT_METHOD_VALID.some((method) => method === methodId);
+
+    return (
+        <Form autoComplete="on">
+            <Fieldset>
+                <ShippingAddress
+                    consignments={consignments}
+                    deinitialize={deinitialize}
+                    formFields={getFields(values.shippingAddress?.countryCode)}
+                    hasRequestedShippingOptions={hasRequestedShippingOptions}
+                    initialize={initialize}
+                    isLoading={isResettingAddress}
+                    isShippingStepPending={isShippingStepPending}
+                    methodId={methodId}
+                    onAddressSelect={handleAddressSelect}
+                    onFieldChange={handleFieldChange}
+                    onUnhandledError={onUnhandledError}
+                    onUseNewAddress={handleUseNewAddress}
+                    shippingAddress={shippingAddress}
+                />
+                {shouldShowBillingSameAsShipping && (
+                    <div className="form-body">
+                        <BillingSameAsShippingField />
+                    </div>
+                )}
+            </Fieldset>
+
+            <ShippingFormFooter
+                cartHasChanged={cartHasChanged}
+                defaultShippingExpectationMessage={defaultShippingExpectationMessage}
+                isInitialValueLoaded={isInitialValueLoaded}
+                isLoading={isLoading || isUpdatingShippingData}
+                isMultiShippingMode={false}
+                onOrderCommentChange={onOrderCommentChange}
+                shippingFormRenderTimestamp={shippingFormRenderTimestamp}
+                shouldDisableSubmit={shouldDisableSubmit()}
+                shouldShowOrderComments={shouldShowOrderComments}
+                shouldShowShippingOptions={isValid}
+            />
+        </Form>
+    );
+};
 
 export default withLanguage(
     withFormikExtended<SingleShippingFormProps & WithLanguageProps, SingleShippingFormValues>({
@@ -356,6 +359,7 @@ export default withLanguage(
         mapPropsToValues: ({
             getFields,
             shippingAddress,
+            hasAddressLabel,
             isBillingSameAsShipping,
             customerMessage,
             orderCommentDraft,
@@ -363,16 +367,11 @@ export default withLanguage(
             billingSameAsShipping: isBillingSameAsShipping,
             orderComment: orderCommentDraft ?? stripFFLFromCheckoutNotes(customerMessage),
             shippingAddress: mapAddressToFormValues(
-                getFields(shippingAddress && shippingAddress.countryCode),
-                shippingAddress,
+                getFields(shippingAddress?.countryCode),
+                decodeAddressLabel(shippingAddress, hasAddressLabel),
             ),
         }),
-        isInitialValid: ({ shippingAddress, getFields, language }) =>
-            !!shippingAddress &&
-            getAddressFormFieldsValidationSchema({
-                language,
-                formFields: getFields(shippingAddress.countryCode),
-            }).isValidSync(shippingAddress),
+        validateOnMount: true,
         validationSchema: ({
             language,
             getFields,
@@ -380,21 +379,30 @@ export default withLanguage(
         }: SingleShippingFormProps & WithLanguageProps) =>
             shouldHaveCustomValidation(methodId)
                 ? object({
-                      shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
-                          getCustomFormFieldsValidationSchema({
-                              translate: getTranslateAddressError(language),
-                              formFields: getFields(formValues && formValues.countryCode),
-                          }),
-                      ),
+                      shippingAddress: lazy<Partial<AddressFormValues>>((formValues) => {
+                          const fields = getFields(formValues && formValues.countryCode);
+                          const translate = getTranslateAddressError(fields, language);
+
+                          return getCustomFormFieldsValidationSchema({
+                              translate,
+                              formFields: fields,
+                          }).concat(
+                              getAddressExtraFieldsValidationSchema({
+                                  translate,
+                                  formFields: fields,
+                              }),
+                          );
+                      }),
                   })
                 : object({
                       shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
                           getAddressFormFieldsValidationSchema({
                               language,
-                              formFields: getFields(formValues && formValues.countryCode),
+                              formFields: getFields(formValues?.countryCode),
+                              validateMaxLength: true,
                           }),
                       ),
                   }),
-        enableReinitialize: false,
+        enableReinitialize: false, // This is false due to the concern that a shopper may lose typed details if somehow checkout state changes in the middle.
     })(SingleShippingForm),
 );

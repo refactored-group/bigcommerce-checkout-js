@@ -1,30 +1,27 @@
+import { type Address, type Consignment, type FormField } from '@bigcommerce/checkout-sdk';
+import React, { type ReactElement } from 'react';
+
+import { useCapabilities, useCheckout } from '@bigcommerce/checkout/contexts';
+import { Fieldset, LoadingOverlay } from '@bigcommerce/checkout/ui';
+
 import {
-    Address,
-    Consignment,
-    Country,
-    CustomerAddress,
-    FormField,
-} from '@bigcommerce/checkout-sdk';
-import React, { Component, ReactNode } from 'react';
+    AddressForm,
+    AddressSelect,
+    AddressType,
+    decodeAddressLabel,
+    isValidCustomerAddress,
+} from '../address';
+import { useBillingDestinations } from '../checkout/billingDestinations';
+import { connectFormik, type ConnectFormikProps } from '../common/form';
 
-import { AddressForm, AddressSelect, AddressType, isValidCustomerAddress } from '../address';
-import { connectFormik, ConnectFormikProps } from '../common/form';
-import { Fieldset } from '../ui/form';
-import { LoadingOverlay } from '../ui/loading';
-
-import { SingleShippingFormValues } from './SingleShippingForm';
+import { type SingleShippingFormValues } from './SingleShippingForm';
 
 export interface ShippingAddressFormProps {
-    addresses: CustomerAddress[];
     address?: Address;
     consignments: Consignment[];
-    countries?: Country[];
-    countriesWithAutocomplete: string[];
-    googleMapsApiKey?: string;
     isLoading: boolean;
     formFields: FormField[];
-    shouldShowSaveAddress?: boolean;
-    isFloatingLabelEnabled?: boolean;
+    validateMaxLength: boolean;
     onUseNewAddress(): void;
     onFieldChange(fieldName: string, value: string): void;
     onAddressSelect(address: Address): void;
@@ -32,82 +29,34 @@ export interface ShippingAddressFormProps {
 
 const addressFieldName = 'shippingAddress';
 
-class ShippingAddressForm extends Component<
-    ShippingAddressFormProps & ConnectFormikProps<SingleShippingFormValues>
-> {
-    render(): ReactNode {
-        const {
-            addresses,
-            address: shippingAddress,
-            onAddressSelect,
-            onUseNewAddress,
-            shouldShowSaveAddress,
-            countries,
-            countriesWithAutocomplete,
-            formFields,
-            isLoading,
-            googleMapsApiKey,
-            isFloatingLabelEnabled,
-            formik: {
-                values: { shippingAddress: formAddress },
-            },
-        } = this.props;
+const ShippingAddressForm = ({
+    address: shippingAddress,
+    onAddressSelect,
+    onUseNewAddress,
+    formFields,
+    isLoading,
+    validateMaxLength,
+    formik: {
+        values: { shippingAddress: formAddress },
+        setFieldValue: formikSetFieldValue,
+    },
+    onFieldChange,
+}: ShippingAddressFormProps & ConnectFormikProps<SingleShippingFormValues>): ReactElement => {
+    const {
+        selectedState: { customer },
+    } = useCheckout(({ data }) => ({ customer: data.getCustomer() }));
+    const {
+        shipping: { hideSaveToAddressBookCheck, restrictManualAddressEntry },
+        userJourney: { hasAddressLabel },
+    } = useCapabilities();
 
-        const hasAddresses = addresses && addresses.length > 0;
-        const hasValidCustomerAddress = isValidCustomerAddress(
-            shippingAddress,
-            addresses,
-            formFields,
-        );
+    const { isDealer } = useBillingDestinations();
+    const rawAddresses = customer?.addresses?.filter((address) => !isDealer(address)) || [];
+    const addresses = rawAddresses.map((address) => decodeAddressLabel(address, hasAddressLabel));
+    const decodedShippingAddress = decodeAddressLabel(shippingAddress, hasAddressLabel);
+    const shouldShowSaveAddress = !hideSaveToAddressBookCheck && !customer?.isGuest;
 
-        return (
-            <Fieldset id="checkoutShippingAddress">
-                {hasAddresses && (
-                    <Fieldset id="shippingAddresses">
-                        <LoadingOverlay isLoading={isLoading}>
-                            <AddressSelect
-                                addresses={addresses}
-                                onSelectAddress={onAddressSelect}
-                                onUseNewAddress={onUseNewAddress}
-                                selectedAddress={
-                                    hasValidCustomerAddress ? shippingAddress : undefined
-                                }
-                                type={AddressType.Shipping}
-                            />
-                        </LoadingOverlay>
-                    </Fieldset>
-                )}
-
-                {!hasValidCustomerAddress && (
-                    <LoadingOverlay isLoading={isLoading} unmountContentWhenLoading>
-                        <AddressForm
-                            countries={countries}
-                            countriesWithAutocomplete={countriesWithAutocomplete}
-                            countryCode={formAddress && formAddress.countryCode}
-                            fieldName={addressFieldName}
-                            formFields={formFields}
-                            googleMapsApiKey={googleMapsApiKey}
-                            isFloatingLabelEnabled={isFloatingLabelEnabled}
-                            onAutocompleteToggle={this.handleAutocompleteToggle}
-                            onChange={this.handleChange}
-                            setFieldValue={this.setFieldValue}
-                            shouldShowSaveAddress={shouldShowSaveAddress}
-                        />
-                    </LoadingOverlay>
-                )}
-            </Fieldset>
-        );
-    }
-
-    private setFieldValue: (fieldName: string, fieldValue: string) => void = (
-        fieldName,
-        fieldValue,
-    ) => {
-        const {
-            formik: { setFieldValue },
-            formFields,
-        } = this.props;
-
+    const setFieldValue = (fieldName: string, fieldValue: string) => {
         const customFormFieldNames = formFields
             .filter((field) => field.custom)
             .map((field) => field.name);
@@ -116,25 +65,67 @@ class ShippingAddressForm extends Component<
             ? `customFields.${fieldName}`
             : fieldName;
 
-        setFieldValue(`${addressFieldName}.${formFieldName}`, fieldValue);
+        void formikSetFieldValue(`${addressFieldName}.${formFieldName}`, fieldValue);
     };
 
-    private handleChange: (fieldName: string, value: string) => void = (fieldName, value) => {
-        const { onFieldChange } = this.props;
-
+    const handleChange = (fieldName: string, value: string) => {
         onFieldChange(fieldName, value);
     };
 
-    private handleAutocompleteToggle: (state: { inputValue: string; isOpen: boolean }) => void = ({
+    const handleAutocompleteToggle = ({
         isOpen,
         inputValue,
+    }: {
+        inputValue: string;
+        isOpen: boolean;
     }) => {
-        const { onFieldChange } = this.props;
-
         if (!isOpen) {
             onFieldChange('address1', inputValue);
         }
     };
-}
+
+    const hasAddresses = rawAddresses.length > 0;
+    const hasValidCustomerAddress = isValidCustomerAddress(
+        decodedShippingAddress,
+        addresses,
+        formFields,
+        validateMaxLength,
+    );
+
+    return (
+        <Fieldset id="checkoutShippingAddress">
+            {hasAddresses && (
+                <Fieldset id="shippingAddresses">
+                    <LoadingOverlay isLoading={isLoading}>
+                        <AddressSelect
+                            addresses={addresses}
+                            onSelectAddress={onAddressSelect}
+                            onUseNewAddress={onUseNewAddress}
+                            selectedAddress={
+                                hasValidCustomerAddress ? decodedShippingAddress : undefined
+                            }
+                            type={AddressType.Shipping}
+                        />
+                    </LoadingOverlay>
+                </Fieldset>
+            )}
+
+            {!restrictManualAddressEntry && !hasValidCustomerAddress && (
+                <LoadingOverlay isLoading={isLoading} unmountContentWhenLoading>
+                    <AddressForm
+                        countryCode={formAddress && formAddress.countryCode}
+                        fieldName={addressFieldName}
+                        formFields={formFields}
+                        onAutocompleteToggle={handleAutocompleteToggle}
+                        onChange={handleChange}
+                        setFieldValue={setFieldValue}
+                        shouldShowSaveAddress={shouldShowSaveAddress}
+                        type={AddressType.Shipping}
+                    />
+                </LoadingOverlay>
+            )}
+        </Fieldset>
+    );
+};
 
 export default connectFormik(ShippingAddressForm);

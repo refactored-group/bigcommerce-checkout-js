@@ -1,9 +1,17 @@
 import classNames from 'classnames';
 import { noop } from 'lodash';
-import React, { FunctionComponent, KeyboardEvent, MouseEvent, ReactNode, useCallback } from 'react';
+import React, {
+    type FunctionComponent,
+    type KeyboardEvent,
+    type MouseEvent,
+    type ReactNode,
+    useCallback,
+    useContext,
+} from 'react';
 import ReactModal from 'react-modal';
-import { Omit } from 'utility-types';
+import { type Omit } from 'utility-types';
 
+import { ThemeContext } from '@bigcommerce/checkout/contexts';
 import { preventDefault } from '@bigcommerce/checkout/dom-utils';
 
 import { IconClose } from '../icon';
@@ -12,7 +20,7 @@ export type ModalProps = Omit<
     ReactModal.Props,
     'bodyOpenClassName' | 'className' | 'closeTimeoutMS' | 'overlayClassName'
 > & {
-    children: ReactNode;
+    children?: ReactNode;
     closeButtonLabel?: string | ReactNode;
     footer?: ReactNode;
     header?: ReactNode;
@@ -31,9 +39,12 @@ const Modal: FunctionComponent<ModalProps> = ({
     additionalBodyClassName,
     additionalModalClassName,
     onRequestClose = noop,
+    shouldCloseOnOverlayClick = false,
     shouldShowCloseButton = false,
     ...rest
 }) => {
+    const { enhancedThemeV1 } = useContext(ThemeContext) ?? {};
+
     const handleClose = useCallback(
         (event: MouseEvent | KeyboardEvent) => {
             onRequestClose(event);
@@ -49,6 +60,7 @@ const Modal: FunctionComponent<ModalProps> = ({
             className={{
                 base: classNames(
                     'modal optimizedCheckout-contentPrimary',
+                    { enhancedThemeV1 },
                     additionalModalClassName,
                 ),
                 afterOpen: 'modal--afterOpen',
@@ -57,12 +69,14 @@ const Modal: FunctionComponent<ModalProps> = ({
             closeTimeoutMS={200}
             onRequestClose={onRequestClose}
             overlayClassName={{
-                base: 'modalOverlay',
+                base: classNames('modalOverlay', {
+                    'modalOverlay--enhancedThemeV1': enhancedThemeV1,
+                }),
                 afterOpen: 'modalOverlay--afterOpen',
                 beforeClose: 'modalOverlay--beforeClose',
             }}
             shouldCloseOnEsc={true}
-            shouldCloseOnOverlayClick={true}
+            shouldCloseOnOverlayClick={shouldCloseOnOverlayClick}
         >
             <div className={classNames('modal-header', additionalHeaderClassName)}>
                 {header}
@@ -74,7 +88,9 @@ const Modal: FunctionComponent<ModalProps> = ({
                         href="#"
                         onClick={preventDefault(handleClose)}
                     >
-                        {closeButtonLabel && <span className="is-srOnly">{closeButtonLabel}</span>}
+                        {Boolean(closeButtonLabel) && (
+                            <span className="is-srOnly">{closeButtonLabel}</span>
+                        )}
 
                         <IconClose />
                     </a>

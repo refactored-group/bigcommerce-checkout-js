@@ -1,0 +1,22 @@
+@import "../../scss/Base";
+
+.paymentMethodsRefreshAlert,
+.priceChangedAlert {
+    outline: none;
+
+    .alertBox {
+        padding-right: spacing("double");
+        position: relative;
+    }
+
+    .paymentMethodsRefreshAlert-closeButton {
+        background: none;
+        border: 0;
+        cursor: pointer;
+        line-height: 0;
+        padding: 0;
+        position: absolute;
+        right: spacing("half");
+        top: spacing("half");
+    }
+}

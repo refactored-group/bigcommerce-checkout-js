@@ -1,14 +1,21 @@
 import {
-    AccountInstrument,
+    type AccountInstrument,
     createCheckoutService,
-    HostedInstrument,
-    LanguageService,
+    type HostedInstrument,
+    type LanguageService,
 } from '@bigcommerce/checkout-sdk';
+import {
+    createPayPalCommerceAlternativeMethodsPaymentStrategy,
+    createPayPalCommerceCreditPaymentStrategy,
+    createPayPalCommercePaymentStrategy,
+    createPayPalCommerceVenmoPaymentStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/paypal-commerce';
 import { render } from '@testing-library/react';
 import { EventEmitter } from 'events';
 import React from 'react';
 
-import { PaymentFormService } from '@bigcommerce/checkout/payment-integration-api';
+import { InstrumentDeclinedError } from '@bigcommerce/checkout/error-handling-utils';
+import { type PaymentFormService } from '@bigcommerce/checkout/payment-integration-api';
 import { getPaymentFormServiceMock } from '@bigcommerce/checkout/test-mocks';
 
 import { getPayPalCommerceMethod } from '../mocks/paymentMethods.mock';
@@ -24,7 +31,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
     const props = {
         checkoutService,
         checkoutState,
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+
         language: { translate: jest.fn() } as unknown as LanguageService,
         method: getPayPalCommerceMethod(),
         onUnhandledError: jest.fn(),
@@ -70,6 +77,12 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: props.method.gateway,
             methodId: props.method.id,
+            integrations: [
+                createPayPalCommerceAlternativeMethodsPaymentStrategy,
+                createPayPalCommerceCreditPaymentStrategy,
+                createPayPalCommercePaymentStrategy,
+                createPayPalCommerceVenmoPaymentStrategy,
+            ],
             paypalcommerce: {
                 container: '#checkout-payment-continue',
                 onInit: expect.any(Function),
@@ -106,6 +119,12 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         expect(initializePayment).toHaveBeenCalledWith({
             gatewayId: props.method.gateway,
             methodId: props.method.id,
+            integrations: [
+                createPayPalCommerceAlternativeMethodsPaymentStrategy,
+                createPayPalCommerceCreditPaymentStrategy,
+                createPayPalCommercePaymentStrategy,
+                createPayPalCommerceVenmoPaymentStrategy,
+            ],
             paypalcommercealternativemethods: {
                 container: '#checkout-payment-continue',
                 onError: expect.any(Function),
@@ -129,9 +148,9 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         const deinitializePayment = jest
             .spyOn(checkoutService, 'deinitializePayment')
             .mockResolvedValue(checkoutState);
-        const component = render(<PayPalCommercePaymentMethodComponent {...props} />);
+        const { unmount } = render(<PayPalCommercePaymentMethodComponent {...props} />);
 
-        component.unmount();
+        unmount();
 
         expect(deinitializePayment).toHaveBeenCalledWith({
             gatewayId: props.method.gateway,
@@ -153,11 +172,11 @@ describe('PayPalCommercePaymentMethodComponent', () => {
             new Error('test error'),
         );
 
-        const component = render(<PayPalCommercePaymentMethodComponent {...props} />);
+        const { unmount } = render(<PayPalCommercePaymentMethodComponent {...props} />);
 
         await new Promise((resolve) => process.nextTick(resolve));
 
-        component.unmount();
+        unmount();
 
         await new Promise((resolve) => process.nextTick(resolve));
 
@@ -177,6 +196,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
 
         await new Promise((resolve) => process.nextTick(resolve));
 
+        // eslint-disable-next-line testing-library/prefer-screen-queries
         expect(getByTestId(testId)).toBeInTheDocument();
     });
 
@@ -321,14 +341,12 @@ describe('PayPalCommercePaymentMethodComponent', () => {
 
         eventEmitter.emit('onError');
 
-        expect(onUnhandledErrorMock).toHaveBeenCalledWith(
-            new Error(props.language.translate('payment.errors.instrument_declined')),
-        );
+        expect(onUnhandledErrorMock).toHaveBeenCalledWith(new InstrumentDeclinedError());
     });
 
     it('passed form validation by calling onValidate callback', async () => {
         jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
-            eventEmitter.on('onValidate', async (resolve, reject) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
                 if (options.paypalcommerce?.onError) {
                     await options.paypalcommerce.onValidate(resolve, reject);
                 }
@@ -341,6 +359,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
 
         render(<PayPalCommercePaymentMethodComponent {...props} />);
 
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
         eventEmitter.emit('onValidate', validationSuccess, () => {});
 
         await new Promise((resolve) => process.nextTick(resolve));
@@ -356,7 +375,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         });
 
         jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
-            eventEmitter.on('onValidate', async (resolve, reject) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
                 if (options.paypalcommerce?.onError) {
                     await options.paypalcommerce.onValidate(resolve, reject);
                 }
@@ -369,6 +388,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
 
         render(<PayPalCommercePaymentMethodComponent {...props} />);
 
+        // eslint-disable-next-line @typescript-eslint/no-empty-function
         eventEmitter.emit('onValidate', () => {}, validationReject);
 
         await new Promise((resolve) => process.nextTick(resolve));
@@ -379,10 +399,71 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         expect(validationReject).toHaveBeenCalled();
     });
 
+    it('rejects validation when the billing address cannot be saved', async () => {
+        jest.spyOn(paymentForm, 'ensureBillingAddressSaved').mockResolvedValue(false);
+
+        const setSubmitted = jest.spyOn(paymentForm, 'setSubmitted').mockClear();
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                if (options.paypalcommerce) {
+                    await options.paypalcommerce.onValidate(resolve, reject);
+                }
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+        const validationReject = jest.fn();
+
+        render(<PayPalCommercePaymentMethodComponent {...props} />);
+
+        eventEmitter.emit('onValidate', validationSuccess, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(paymentForm.ensureBillingAddressSaved).toHaveBeenCalled();
+        expect(setSubmitted).toHaveBeenCalledWith(true);
+        expect(validationReject).toHaveBeenCalledTimes(1);
+        expect(validationSuccess).not.toHaveBeenCalled();
+    });
+
+    it('passes validation when the billing address is saved', async () => {
+        const submit = jest.spyOn(paymentForm, 'submitForm').mockClear();
+
+        jest.spyOn(paymentForm, 'ensureBillingAddressSaved').mockResolvedValue(true);
+
+        jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
+            eventEmitter.on('onValidate', async (resolve: () => void, reject: () => void) => {
+                if (options.paypalcommerce) {
+                    await options.paypalcommerce.onValidate(resolve, reject);
+                }
+            });
+
+            return Promise.resolve(checkoutState);
+        });
+
+        const validationSuccess = jest.fn();
+        const validationReject = jest.fn();
+
+        render(<PayPalCommercePaymentMethodComponent {...props} />);
+
+        eventEmitter.emit('onValidate', validationSuccess, validationReject);
+
+        await new Promise((resolve) => process.nextTick(resolve));
+
+        expect(paymentForm.ensureBillingAddressSaved).toHaveBeenCalled();
+        expect(submit).not.toHaveBeenCalled();
+        expect(validationSuccess).toHaveBeenCalledTimes(1);
+        expect(validationReject).not.toHaveBeenCalled();
+    });
+
     it('passed form validation by calling onInitButton callback', async () => {
         jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
             eventEmitter.on('onInitButton', async (actions) => {
                 if (options.paypalcommerce?.onError) {
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
                     await options.paypalcommerce.onInitButton(actions);
                 }
             });
@@ -409,6 +490,7 @@ describe('PayPalCommercePaymentMethodComponent', () => {
         jest.spyOn(checkoutService, 'initializePayment').mockImplementation((options) => {
             eventEmitter.on('onInitButton', async (actions) => {
                 if (options.paypalcommerce?.onError) {
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
                     await options.paypalcommerce.onInitButton(actions);
                 }
             });

@@ -1,63 +1,49 @@
-import {
-    Address,
-    CheckoutParams,
-    CheckoutSelectors,
-    Consignment,
-    Country,
-    FormField,
-    RequestOptions,
-    ShippingInitializeOptions,
-    ShippingRequestOptions,
-} from '@bigcommerce/checkout-sdk';
-import { FormikProps } from 'formik';
+import { type Address, type FormField } from '@bigcommerce/checkout-sdk';
+import { type FormikProps } from 'formik';
 import { noop } from 'lodash';
-import React, { PureComponent, ReactNode } from 'react';
+import React, { useCallback, useState } from 'react';
 import { lazy, object } from 'yup';
 
-import { withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-import { FormContext } from '@bigcommerce/checkout/ui';
+import { useCapabilities, useThemeContext } from '@bigcommerce/checkout/contexts';
+import { withLanguage, type WithLanguageProps } from '@bigcommerce/checkout/locale';
+import { Fieldset, Form } from '@bigcommerce/checkout/ui';
 
 import {
-    AddressFormValues,
+    type AddressFormValues,
     getAddressFormFieldsValidationSchema,
     getTranslateAddressError,
     mapAddressToFormValues,
 } from '../../address';
-import CheckoutStepStatus from '../../checkout/CheckoutStepStatus';
+import { useBillingDestinations } from '../../checkout/billingDestinations';
+import type CheckoutStepStatus from '../../checkout/CheckoutStepStatus';
+import { withFormikExtended } from '../../common/form';
 import { getCustomFormFieldsValidationSchema } from '../../formFields';
-import { Fieldset, Form } from '../../ui/form';
+import stripFFLFromCheckoutNotes from '../../order/stripFFLFromCheckoutNotes';
 import BillingSameAsShippingField from '../BillingSameAsShippingField';
 import hasSelectedShippingOptions from '../hasSelectedShippingOptions';
+import { useShipping } from '../hooks/useShipping';
+import { useShippingComment } from '../hooks/useShippingComment';
 import ShippingFormFooter from '../ShippingFormFooter';
 
 import StripeShippingAddress from './StripeShippingAddress';
-import { withFormikExtended } from '../../common/form';
 
 export interface SingleShippingFormProps {
     isBillingSameAsShipping: boolean;
     cartHasChanged: boolean;
-    consignments: Consignment[];
-    countries: Country[];
     customerMessage: string;
+    orderCommentDraft?: string;
+    onOrderCommentChange?(value: string): void;
     isLoading: boolean;
-    isShippingMethodLoading: boolean;
     isMultiShippingMode: boolean;
     methodId?: string;
     shippingAddress?: Address;
-    shouldShowOrderComments: boolean;
     step: CheckoutStepStatus;
     isInitialValueLoaded: boolean;
     isStripeLoading?(): void;
     isStripeAutoStep?(): void;
-    deinitialize(options: ShippingRequestOptions): Promise<CheckoutSelectors>;
     getFields(countryCode?: string): FormField[];
-    initialize(options: ShippingInitializeOptions): Promise<CheckoutSelectors>;
     onSubmit(values: SingleShippingFormValues): void;
     onUnhandledError?(error: Error): void;
-    updateAddress(
-        address: Partial<Address>,
-        options?: RequestOptions<CheckoutParams>,
-    ): Promise<CheckoutSelectors>;
 }
 
 export interface SingleShippingFormValues {
@@ -66,80 +52,46 @@ export interface SingleShippingFormValues {
     orderComment: string;
 }
 
-interface SingleShippingFormState {
-    isUpdatingShippingData: boolean;
-}
-
-class StripeShippingForm extends PureComponent<
+const StripeShippingForm: React.FC<
     SingleShippingFormProps & WithLanguageProps & FormikProps<SingleShippingFormValues>
-    > {
-    static contextType = FormContext;
+> = (props) => {
+    const {
+        shipping: { hideBillingSameAsShippingCheck },
+    } = useCapabilities();
+    const {
+        consignments,
+        countries,
+        initializeShippingMethod: initialize,
+        deinitializeShippingMethod: deinitialize,
+        isLoading: isShippingMethodLoading,
+        shouldShowOrderComments,
+        updateShippingAddress: updateAddress,
+    } = useShipping();
+    const destinations = useBillingDestinations();
 
-    state: SingleShippingFormState = {
-        isUpdatingShippingData: false,
-    };
+    useShippingComment(props.orderCommentDraft ?? stripFFLFromCheckoutNotes(props.customerMessage));
 
-    render(): ReactNode {
-        const {
-            cartHasChanged,
-            isInitialValueLoaded,
-            isLoading,
-            countries,
-            isStripeLoading,
-            shippingAddress,
-            consignments,
-            shouldShowOrderComments,
-            initialize,
-            isValid,
-            deinitialize,
-            onSubmit,
-            isStripeAutoStep,
-            step,
-            isShippingMethodLoading,
-        } = this.props;
+    const { enhancedThemeV1 } = useThemeContext();
 
-        const { isUpdatingShippingData } = this.state;
+    const [isUpdatingShippingData] = useState(false);
 
-        return (
-            <Form autoComplete="on">
-                <Fieldset>
-                    <StripeShippingAddress
-                        consignments={consignments}
-                        countries={countries}
-                        deinitialize={deinitialize}
-                        initialize={initialize}
-                        isShippingMethodLoading={isShippingMethodLoading}
-                        isStripeAutoStep={isStripeAutoStep}
-                        isStripeLoading={isStripeLoading}
-                        onAddressSelect={this.handleAddressSelect}
-                        onSubmit={onSubmit}
-                        shippingAddress={shippingAddress}
-                        shouldDisableSubmit={this.shouldDisableSubmit()}
-                        step={step}
-                    />
-                    <div className="form-body">
-                        <BillingSameAsShippingField />
-                    </div>
-                </Fieldset>
+    const {
+        cartHasChanged,
+        isInitialValueLoaded,
+        isLoading,
+        isStripeLoading,
+        shippingAddress,
+        isValid,
+        onSubmit,
+        isStripeAutoStep,
+        step,
+        onUnhandledError = noop,
+        values,
+        setValues,
+        getFields,
+    } = props;
 
-                <ShippingFormFooter
-                    cartHasChanged={cartHasChanged}
-                    isInitialValueLoaded={isInitialValueLoaded}
-                    isLoading={isLoading || isUpdatingShippingData}
-                    isMultiShippingMode={false}
-                    shouldDisableSubmit={this.shouldDisableSubmit()}
-                    shouldShowOrderComments={shouldShowOrderComments}
-                    shouldShowShippingOptions={isValid}
-                />
-            </Form>
-        );
-    }
-
-    private shouldDisableSubmit: () => boolean = () => {
-        const { isLoading, consignments, isValid } = this.props;
-
-        const { isUpdatingShippingData } = this.state;
-
+    const shouldDisableSubmit = () => {
         if (!isValid) {
             return false;
         }
@@ -147,30 +99,67 @@ class StripeShippingForm extends PureComponent<
         return isLoading || isUpdatingShippingData || !hasSelectedShippingOptions(consignments);
     };
 
-    private handleAddressSelect: (address: Address) => void = async (address) => {
-        const { updateAddress, onUnhandledError = noop, values, setValues } = this.props;
+    const handleAddressSelect = useCallback(
+        async (address: Address) => {
+            try {
+                await updateAddress(address);
 
-        try {
-            await updateAddress(address);
+                setValues({
+                    ...values,
+                    shippingAddress: mapAddressToFormValues(
+                        getFields(address.countryCode),
+                        address,
+                    ),
+                });
+            } catch (error) {
+                onUnhandledError(error);
+            }
+        },
+        [values, setValues, onUnhandledError],
+    );
 
-            setValues({
-                ...values,
-                shippingAddress: mapAddressToFormValues(
-                    this.getFields(address.countryCode),
-                    address,
-                ),
-            });
-        } catch (error) {
-            onUnhandledError(error);
-        }
-    };
+    const shouldShowBillingSameAsShipping =
+        destinations.allowReuse && !hideBillingSameAsShippingCheck && !enhancedThemeV1;
 
-    private getFields(countryCode: string | undefined): FormField[] {
-        const { getFields } = this.props;
+    return (
+        <Form autoComplete="on">
+            <Fieldset>
+                <StripeShippingAddress
+                    consignments={consignments}
+                    countries={countries}
+                    deinitialize={deinitialize}
+                    initialize={initialize}
+                    isShippingMethodLoading={isShippingMethodLoading}
+                    isStripeAutoStep={isStripeAutoStep}
+                    isStripeLoading={isStripeLoading}
+                    onAddressSelect={handleAddressSelect}
+                    onSubmit={onSubmit}
+                    orderComment={values.orderComment}
+                    shippingAddress={shippingAddress}
+                    shouldDisableSubmit={shouldDisableSubmit()}
+                    step={step}
+                />
 
-        return getFields(countryCode);
-    }
-}
+                {shouldShowBillingSameAsShipping && (
+                    <div className="form-body">
+                        <BillingSameAsShippingField />
+                    </div>
+                )}
+            </Fieldset>
+
+            <ShippingFormFooter
+                cartHasChanged={cartHasChanged}
+                isInitialValueLoaded={isInitialValueLoaded}
+                isLoading={isLoading || isUpdatingShippingData}
+                isMultiShippingMode={false}
+                onOrderCommentChange={props.onOrderCommentChange}
+                shouldDisableSubmit={shouldDisableSubmit()}
+                shouldShowOrderComments={shouldShowOrderComments}
+                shouldShowShippingOptions={isValid}
+            />
+        </Form>
+    );
+};
 
 export default withLanguage(
     withFormikExtended<SingleShippingFormProps & WithLanguageProps, SingleShippingFormValues>({
@@ -178,46 +167,45 @@ export default withLanguage(
             onSubmit(values);
         },
         mapPropsToValues: ({
-                               getFields,
-                               shippingAddress,
-                               isBillingSameAsShipping,
-                               customerMessage,
-                           }) => ({
+            getFields,
+            shippingAddress,
+            isBillingSameAsShipping,
+            customerMessage,
+            orderCommentDraft,
+        }) => ({
             billingSameAsShipping: isBillingSameAsShipping,
-            orderComment: customerMessage,
+            orderComment: orderCommentDraft ?? stripFFLFromCheckoutNotes(customerMessage),
             shippingAddress: mapAddressToFormValues(
                 getFields(shippingAddress && shippingAddress.countryCode),
                 shippingAddress,
             ),
         }),
-        isInitialValid: ({ shippingAddress, getFields, language }) =>
-            !!shippingAddress &&
-            getAddressFormFieldsValidationSchema({
-                language,
-                formFields: getFields(shippingAddress.countryCode),
-            }).isValidSync(shippingAddress),
+        validateOnMount: true,
         validationSchema: ({
-                               language,
-                               getFields,
-                               methodId,
-                           }: SingleShippingFormProps & WithLanguageProps) =>
+            language,
+            getFields,
+            methodId,
+        }: SingleShippingFormProps & WithLanguageProps) =>
             methodId
                 ? object({
-                    shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
-                        getCustomFormFieldsValidationSchema({
-                            translate: getTranslateAddressError(language),
-                            formFields: getFields(formValues && formValues.countryCode),
-                        }),
-                    ),
-                })
+                      shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
+                          getCustomFormFieldsValidationSchema({
+                              translate: getTranslateAddressError(
+                                  getFields(formValues && formValues.countryCode),
+                                  language,
+                              ),
+                              formFields: getFields(formValues && formValues.countryCode),
+                          }),
+                      ),
+                  })
                 : object({
-                    shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
-                        getAddressFormFieldsValidationSchema({
-                            language,
-                            formFields: getFields(formValues && formValues.countryCode),
-                        }),
-                    ),
-                }),
+                      shippingAddress: lazy<Partial<AddressFormValues>>((formValues) =>
+                          getAddressFormFieldsValidationSchema({
+                              language,
+                              formFields: getFields(formValues && formValues.countryCode),
+                          }),
+                      ),
+                  }),
         enableReinitialize: false,
     })(StripeShippingForm),
 );

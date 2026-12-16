@@ -1,12 +1,11 @@
-import { FormField as FormFieldType } from '@bigcommerce/checkout-sdk';
+import { type FormField as FormFieldType } from '@bigcommerce/checkout-sdk';
 import classNames from 'classnames';
-import { FieldProps } from 'formik';
-import React, { FunctionComponent, memo, useCallback, useMemo } from 'react';
+import { type FieldProps } from 'formik';
+import React, { type FunctionComponent, memo, useCallback, useMemo } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
+import { type AutocompleteItem, FormField, Label } from '@bigcommerce/checkout/ui';
 
-import { AutocompleteItem } from '../../ui/autocomplete';
-import { FormField, Label } from '../../ui/form';
 import {
     getAddressFormFieldInputId,
     getAddressFormFieldLabelId,
@@ -47,10 +46,9 @@ const GoogleAutocompleteFormField: FunctionComponent<GoogleAutocompleteFormField
 
     const inputProps = useMemo(
         () => ({
-            className: classNames(
-                'form-input optimizedCheckout-form-input',
-                { 'floating-input': isFloatingLabelEnabled },
-            ),
+            className: classNames('form-input optimizedCheckout-form-input', {
+                'floating-input floating-form-field-input': isFloatingLabelEnabled,
+            }),
             id: getAddressFormFieldInputId(name),
             'aria-labelledby': labelId,
             placeholder: isFloatingLabelEnabled ? ' ' : placeholder,
@@ -68,7 +66,7 @@ const GoogleAutocompleteFormField: FunctionComponent<GoogleAutocompleteFormField
                 initialValue={field.value}
                 inputProps={inputProps}
                 isAutocompleteEnabled={
-                    countryCode ? supportedCountries.indexOf(countryCode) > -1 : false
+                    countryCode ? supportedCountries.includes(countryCode) : false
                 }
                 nextElement={nextElement}
                 onChange={onChange}
@@ -89,7 +87,12 @@ const GoogleAutocompleteFormField: FunctionComponent<GoogleAutocompleteFormField
     );
 
     const renderLabel = isFloatingLabelEnabled ? null : (
-        <Label htmlFor={inputProps.id} id={labelId} isFloatingLabelEnabled={isFloatingLabelEnabled}>
+        <Label
+            additionalClassName="body-regular"
+            htmlFor={inputProps.id}
+            id={labelId}
+            isFloatingLabelEnabled={isFloatingLabelEnabled}
+        >
             {labelContent}
         </Label>
     );

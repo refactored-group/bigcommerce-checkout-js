@@ -1,16 +1,14 @@
-import { FormField as FormFieldType } from '@bigcommerce/checkout-sdk';
-import { FieldProps } from 'formik';
+import { type FormField as FormFieldType } from '@bigcommerce/checkout-sdk';
+import classNames from 'classnames';
 import { includes } from 'lodash';
-import React, { FunctionComponent, memo, ReactNode, useCallback, useMemo } from 'react';
+import React, { type FunctionComponent, memo, type ReactNode, useMemo } from 'react';
 
 import { TranslatedString } from '@bigcommerce/checkout/locale';
 
-import { FormField } from '../FormField';
 import { Label } from '../Label';
 
-import CheckboxGroupFormField from './CheckboxGroupFormField';
+import { DynamicFormFieldSelector } from './DynamicFormFieldSelector';
 import DynamicFormFieldType from './DynamicFormFieldType';
-import DynamicInput from './DynamicInput';
 
 export interface DynamicFormFieldOption {
     code: string;
@@ -25,6 +23,9 @@ export interface DynamicFormFieldProps {
     parentFieldName?: string;
     placeholder?: string;
     label?: ReactNode;
+    isFloatingLabelEnabled?: boolean;
+    isPhoneNumberValidationEnabled?: boolean;
+    selectedCountry?: string;
     onChange?(value: string | string[]): void;
 }
 
@@ -40,7 +41,6 @@ const DynamicFormField: FunctionComponent<DynamicFormFieldProps> = ({
         max,
         min,
         maxLength,
-        inputDateFormat,
     },
     parentFieldName,
     onChange,
@@ -49,13 +49,31 @@ const DynamicFormField: FunctionComponent<DynamicFormFieldProps> = ({
     autocomplete,
     label,
     extraClass,
+    isFloatingLabelEnabled,
+    selectedCountry,
+    isPhoneNumberValidationEnabled = false,
 }) => {
     const fieldInputId = inputId || name;
     const fieldName = parentFieldName ? `${parentFieldName}.${name}` : name;
+    const isFloatingLabelSupportedFieldType = Boolean(
+        isFloatingLabelEnabled &&
+            (includes(['text', 'password', 'dropdown', 'date', 'multiline'], fieldType) ||
+                !fieldType),
+    );
+    const labelComponent = useMemo(() => {
+        let labelClassName = 'body-medium';
 
-    const labelComponent = useMemo(
-        () => (
-            <Label htmlFor={fieldInputId} id={`${fieldInputId}-label`}>
+        if (isFloatingLabelSupportedFieldType) {
+            labelClassName = 'floating-form-field-label';
+        }
+
+        return (
+            <Label
+                additionalClassName={labelClassName}
+                htmlFor={fieldInputId}
+                id={`${fieldInputId}-label`}
+                isFloatingLabelEnabled={isFloatingLabelSupportedFieldType}
+            >
                 {label || fieldLabel}
                 {!required && (
                     <>
@@ -66,9 +84,8 @@ const DynamicFormField: FunctionComponent<DynamicFormFieldProps> = ({
                     </>
                 )}
             </Label>
-        ),
-        [fieldInputId, fieldLabel, required, label],
-    );
+        );
+    }, [fieldInputId, isFloatingLabelSupportedFieldType, label, fieldLabel, required]);
 
     const dynamicFormFieldType = useMemo((): DynamicFormFieldType => {
         if (fieldType === 'text') {
@@ -84,57 +101,33 @@ const DynamicFormField: FunctionComponent<DynamicFormFieldProps> = ({
         }
 
         return fieldType as DynamicFormFieldType;
-    }, [fieldType, type, name, secret]);
-
-    const renderInput = useCallback(
-        ({ field }: FieldProps<string>) => (
-            <DynamicInput
-                {...field}
-                aria-labelledby={`${fieldInputId}-label ${fieldInputId}-field-error-message`}
-                autoComplete={autocomplete}
-                fieldType={dynamicFormFieldType}
-                id={fieldInputId}
-                inputDateFormat={inputDateFormat}
-                max={max}
-                maxLength={maxLength || undefined}
-                min={min}
-                options={options && options.items}
-                placeholder={placeholder || (options && options.helperLabel)}
-                rows={options && options.rows}
-            />
-        ),
-        [
-            inputDateFormat,
-            fieldInputId,
-            autocomplete,
-            dynamicFormFieldType,
-            max,
-            maxLength,
-            min,
-            options,
-            placeholder,
-        ],
-    );
+    }, [fieldType, type, secret, name]);
 
     return (
-        <div className={`dynamic-form-field ${extraClass || ''}`}>
-            {fieldType === DynamicFormFieldType.CHECKBOX ? (
-                <CheckboxGroupFormField
-                    id={fieldInputId}
-                    label={labelComponent}
-                    name={fieldName}
-                    onChange={onChange}
-                    options={(options && options.items) || []}
-                />
-            ) : (
-                <FormField
-                    id={fieldInputId}
-                    input={renderInput}
-                    label={labelComponent}
-                    name={fieldName}
-                    onChange={onChange}
-                />
+        <div
+            className={classNames(
+                'dynamic-form-field',
+                { 'floating-form-field': isFloatingLabelSupportedFieldType },
+                extraClass,
             )}
+        >
+            <DynamicFormFieldSelector
+                autocomplete={autocomplete}
+                dynamicFormFieldType={dynamicFormFieldType}
+                fieldType={fieldType}
+                id={fieldInputId}
+                isFloatingLabelEnabled={isFloatingLabelSupportedFieldType}
+                isPhoneNumberValidationEnabled={isPhoneNumberValidationEnabled}
+                label={labelComponent}
+                max={max}
+                maxLength={maxLength}
+                min={min}
+                name={fieldName}
+                onChange={onChange}
+                options={options}
+                placeholder={placeholder}
+                selectedCountry={selectedCountry}
+            />
         </div>
     );
 };

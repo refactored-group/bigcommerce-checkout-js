@@ -1,13 +1,32 @@
-import React, { FunctionComponent } from 'react';
+import {
+    createGooglePayAdyenV2CustomerStrategy,
+    createGooglePayAdyenV3CustomerStrategy,
+    createGooglePayAuthorizeDotNetCustomerStrategy,
+    createGooglePayBigCommercePaymentsCustomerStrategy,
+    createGooglePayBnzCustomerStrategy,
+    createGooglePayBraintreeCustomerStrategy,
+    createGooglePayCheckoutComCustomerStrategy,
+    createGooglePayCybersourceCustomerStrategy,
+    createGooglePayOrbitalCustomerStrategy,
+    createGooglePayPayPalCommerceCustomerStrategy,
+    createGooglePayStripeCustomerStrategy,
+    createGooglePayStripeUpeCustomerStrategy,
+    createGooglePayTdOnlineMartCustomerStrategy,
+    createGooglePayWorldpayAccessCustomerStrategy,
+} from '@bigcommerce/checkout-sdk/integrations/google-pay';
+import React, { type FunctionComponent } from 'react';
 
 import { CheckoutButton } from '@bigcommerce/checkout/checkout-button-integration';
 import {
-    CheckoutButtonProps,
-    CheckoutButtonResolveId,
+    type CheckoutButtonProps,
+    type CheckoutButtonResolveId,
     EmbeddedCheckoutUnsupportedError,
     isEmbedded,
     toResolvableComponent,
 } from '@bigcommerce/checkout/payment-integration-api';
+import { navigateToOrderConfirmation } from '@bigcommerce/checkout/utility';
+
+import './GooglePayButton.scss';
 
 const GooglePayButton: FunctionComponent<CheckoutButtonProps> = (props) => {
     const { language, onUnhandledError } = props;
@@ -24,7 +43,35 @@ const GooglePayButton: FunctionComponent<CheckoutButtonProps> = (props) => {
         return null;
     }
 
-    return <CheckoutButton {...props} />;
+    const integrations = [
+        createGooglePayAdyenV2CustomerStrategy,
+        createGooglePayAdyenV3CustomerStrategy,
+        createGooglePayAuthorizeDotNetCustomerStrategy,
+        createGooglePayCheckoutComCustomerStrategy,
+        createGooglePayCybersourceCustomerStrategy,
+        createGooglePayBnzCustomerStrategy,
+        createGooglePayOrbitalCustomerStrategy,
+        createGooglePayStripeCustomerStrategy,
+        createGooglePayStripeUpeCustomerStrategy,
+        createGooglePayWorldpayAccessCustomerStrategy,
+        createGooglePayBraintreeCustomerStrategy,
+        createGooglePayPayPalCommerceCustomerStrategy,
+        createGooglePayBigCommercePaymentsCustomerStrategy,
+        createGooglePayTdOnlineMartCustomerStrategy,
+    ];
+
+    const additionalInitializationOptions = {
+        onPaymentAuthorize: navigateToOrderConfirmation,
+    };
+
+    return (
+        <CheckoutButton
+            additionalInitializationOptions={additionalInitializationOptions}
+            checkoutButtonContainerClass="google-pay-top-button"
+            integrations={integrations}
+            {...props}
+        />
+    );
 };
 
 export default toResolvableComponent<CheckoutButtonProps, CheckoutButtonResolveId>(
@@ -43,5 +90,7 @@ export default toResolvableComponent<CheckoutButtonProps, CheckoutButtonResolveI
         { id: 'googlepaystripeupe' },
         { id: 'googlepayworldpayaccess' },
         { id: 'googlepaytdonlinemart' },
+        { id: 'googlepaystripeocs' },
+        { id: 'googlepay_bigcommerce_payments' },
     ],
 );

@@ -1,11 +1,14 @@
-import React, { FunctionComponent, useCallback } from 'react';
+import { createCreditCardPaymentStrategy } from '@bigcommerce/checkout-sdk/integrations/credit-card';
+import React, { type FunctionComponent, useCallback } from 'react';
 
 import {
     withHostedCreditCardFieldset,
-    WithInjectedHostedCreditCardFieldsetProps,
+    type WithInjectedHostedCreditCardFieldsetProps,
 } from '../hostedCreditCard';
 
-import CreditCardPaymentMethod, { CreditCardPaymentMethodProps } from './CreditCardPaymentMethod';
+import CreditCardPaymentMethod, {
+    type CreditCardPaymentMethodProps,
+} from './CreditCardPaymentMethod';
 
 export type HostedCreditCardPaymentMethodProps = Omit<
     CreditCardPaymentMethodProps,
@@ -31,6 +34,10 @@ const HostedCreditCardPaymentMethod: FunctionComponent<
             async (options, selectedInstrument) => {
                 return initializePayment({
                     ...options,
+                    integrations: [
+                        ...(options.integrations ?? []),
+                        createCreditCardPaymentStrategy,
+                    ],
                     creditCard: getHostedFormOptions && {
                         form: await getHostedFormOptions(selectedInstrument),
                     },

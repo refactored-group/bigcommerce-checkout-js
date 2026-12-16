@@ -1,8 +1,9 @@
-import { Address, CheckoutSelectors } from '@bigcommerce/checkout-sdk';
+import { type Address, type CheckoutSelectors } from '@bigcommerce/checkout-sdk';
 
 import { pickupCartSignature } from '../pickup/pickup';
 
 import { isSameConsignmentDestination } from './fflConsignmentCoordinator';
+import { lineItemId as normalizeLineItemId } from './lineItemId';
 
 export interface FflShippingConfirmation {
     address: Partial<Address>;
@@ -26,6 +27,14 @@ const companyLicenseSuffix = new RegExp(`(?: - ${fflLicensePattern.source})+$`, 
 export const isFullFflLicense = (license: unknown): license is string =>
     typeof license === 'string' && fullFflLicense.test(license);
 
+// BigCommerce can add a prior order's destinations to a newly created customer account.
+// Match only the company formats we emit, including a license without a company name.
+export const hasDealerCompany = (address?: { company?: string }): boolean => {
+    const company = address?.company?.trim();
+
+    return !!company && (isFullFflLicense(company) || companyLicenseSuffix.test(company));
+};
+
 export const formatFflShippingCompany = (company: string | undefined, license: string): string => {
     const name = company?.trim().replace(companyLicenseSuffix, '').trim() || '';
 
@@ -43,27 +52,36 @@ export const isFflShippingConfirmed = (
     const { address, cartId, cartSignature, customerIdentityKey, itemIds, license } = confirmation;
 
     if (
-        !cart || !customer ||
-        cart.id !== cartId || data?.getCheckout()?.id !== cartId ||
+        !cart ||
+        !customer ||
+        cart.id !== cartId ||
+        data?.getCheckout()?.id !== cartId ||
         pickupCartSignature(cart) !== cartSignature ||
         getCustomerIdentityKey(customer) !== customerIdentityKey ||
-        itemIds.length === 0 || !isFullFflLicense(license)
+        itemIds.length === 0 ||
+        !isFullFflLicense(license)
     ) {
         return false;
     }
 
-    const activeIds = new Set(cart.lineItems.physicalItems.map(({ id }) => String(id)));
+    const activeIds = new Set(
+        cart.lineItems.physicalItems.map(({ id }) => normalizeLineItemId(id)),
+    );
 
     return itemIds.every((itemId) => {
         const owners = consignments.filter(({ lineItemIds }) =>
-            lineItemIds.some((id) => String(id) === itemId),
+            lineItemIds.some((id) => normalizeLineItemId(id) === itemId),
         );
         const [owner] = owners;
         const company = owner?.shippingAddress?.company;
 
-        return activeIds.has(itemId) && owners.length === 1 &&
+        return (
+            activeIds.has(itemId) &&
+            owners.length === 1 &&
             !owner.selectedPickupOption &&
-            !!company && company === formatFflShippingCompany(company, license) &&
-            isSameConsignmentDestination(owner.shippingAddress, address);
+            !!company &&
+            company === formatFflShippingCompany(company, license) &&
+            isSameConsignmentDestination(owner.shippingAddress, address)
+        );
     });
 };

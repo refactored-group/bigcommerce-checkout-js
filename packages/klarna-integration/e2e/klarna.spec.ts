@@ -27,7 +27,6 @@ test.describe('Klarna', () => {
         });
 
         // 2. Playwright actions
-        await page.pause();
         await checkout.goto();
         await checkout.placeOrder();
 
@@ -35,6 +34,6 @@ test.describe('Klarna', () => {
         await assertions.shouldSeePaymentStep();
         await assertions.shouldSeeElement(klarnaWidgetSelector);
 
-        expect(klarnaRequestMade).toBe(true);
+        await expect.poll(() => klarnaRequestMade).toBe(true);
     });
 });

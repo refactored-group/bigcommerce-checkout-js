@@ -1,5 +1,5 @@
 import classNames from 'classnames';
-import React, { FunctionComponent, HTMLAttributes } from 'react';
+import React, { type FunctionComponent, type HTMLAttributes } from 'react';
 
 export interface LegendProps extends HTMLAttributes<HTMLLegendElement> {
     hidden?: boolean;
@@ -19,6 +19,7 @@ const Legend: FunctionComponent<LegendProps> = ({
             className || 'form-legend',
             { 'is-srOnly': hidden },
             { 'optimizedCheckout-headingSecondary': !hidden },
+            { 'sub-header': !hidden },
         )}
         data-test={testId}
     >

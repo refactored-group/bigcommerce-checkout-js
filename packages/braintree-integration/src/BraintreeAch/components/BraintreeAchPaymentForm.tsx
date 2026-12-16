@@ -1,12 +1,12 @@
-import { PaymentMethod } from '@bigcommerce/checkout-sdk';
-import React, { FunctionComponent, useEffect, useState } from 'react';
+import { type PaymentMethod } from '@bigcommerce/checkout-sdk';
+import React, { type FunctionComponent, useEffect, useState } from 'react';
 
+import { useCheckout, usePaymentFormContext } from '@bigcommerce/checkout/contexts';
 import {
     AccountInstrumentFieldset,
     StoreInstrumentFieldset,
 } from '@bigcommerce/checkout/instrument-utils';
 import { TranslatedString } from '@bigcommerce/checkout/locale';
-import { useCheckout, usePaymentFormContext } from '@bigcommerce/checkout/payment-integration-api';
 
 import { AccountTypes, OwnershipTypes } from '../constants';
 import useBraintreeAchInstruments from '../hooks/useBraintreeAchInstruments';
@@ -76,7 +76,7 @@ const BraintreeAchPaymentForm: FunctionComponent<BraintreeAchPaymentFormProps> =
                 const braintreeAchFormValues = getFormValues();
                 const isValid = await validateBraintreeAchForm(braintreeAchFormValues);
 
-                if (!isValid) {
+                if (!isValid && getFieldValue('orderConsent')) {
                     setFieldValue('orderConsent', false);
                 }
 

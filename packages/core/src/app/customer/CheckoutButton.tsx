@@ -1,8 +1,10 @@
-import { CustomerInitializeOptions, CustomerRequestOptions } from '@bigcommerce/checkout-sdk';
-import { noop } from 'lodash';
-import React, { PureComponent } from 'react';
+import {
+    type CustomerInitializeOptions,
+    type CustomerRequestOptions,
+} from '@bigcommerce/checkout-sdk';
+import React, { type ReactElement, useEffect } from 'react';
 
-const WALLET_BUTTON_HEIGHT = 36;
+const WALLET_BUTTON_HEIGHT = 40;
 
 export interface CheckoutButtonProps {
     containerId: string;
@@ -11,23 +13,22 @@ export interface CheckoutButtonProps {
     deinitialize(options: CustomerRequestOptions): void;
     initialize(options: CustomerInitializeOptions): void;
     onError?(error: Error): void;
-    onClick?(methodId: string): void;
 }
 
-export default class CheckoutButton extends PureComponent<CheckoutButtonProps> {
-    componentDidMount() {
-        const {
-            containerId,
-            initialize,
-            isShowingWalletButtonsOnTop,
-            methodId,
-            onError,
-            onClick = noop,
-        } = this.props;
-
-        const heightOption = isShowingWalletButtonsOnTop && (methodId === 'braintreepaypal' || methodId === 'braintreepaypalcredit' )
-            ? { buttonHeight: WALLET_BUTTON_HEIGHT }
-            : {};
+const CheckoutButton = ({
+    containerId,
+    methodId,
+    isShowingWalletButtonsOnTop,
+    deinitialize,
+    initialize,
+    onError,
+}: CheckoutButtonProps): ReactElement => {
+    useEffect(() => {
+        const heightOption =
+            isShowingWalletButtonsOnTop &&
+            (methodId === 'braintreepaypal' || methodId === 'braintreepaypalcredit')
+                ? { buttonHeight: WALLET_BUTTON_HEIGHT }
+                : {};
 
         initialize({
             methodId,
@@ -35,20 +36,15 @@ export default class CheckoutButton extends PureComponent<CheckoutButtonProps> {
                 ...heightOption,
                 container: containerId,
                 onError,
-                onClick: () => onClick(methodId),
             },
         });
-    }
 
-    componentWillUnmount() {
-        const { deinitialize, methodId } = this.props;
+        return () => {
+            deinitialize({ methodId });
+        };
+    }, []);
 
-        deinitialize({ methodId });
-    }
+    return <div data-test={containerId} id={containerId} />;
+};
 
-    render() {
-        const { containerId } = this.props;
-
-        return <div id={containerId} />;
-    }
-}
+export default CheckoutButton;

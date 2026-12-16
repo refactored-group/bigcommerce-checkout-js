@@ -1,13 +1,22 @@
-import { createCheckoutService, createEmbeddedCheckoutMessenger } from '@bigcommerce/checkout-sdk';
-import { BrowserOptions } from '@sentry/browser';
-import React, { Component } from 'react';
+import {
+    type CheckoutInitialState,
+    createCheckoutService,
+    createEmbeddedCheckoutMessenger,
+} from '@bigcommerce/checkout-sdk/essential';
+import type { BrowserOptions } from '@sentry/browser';
+import React, { type ReactElement, useEffect, useMemo } from 'react';
 import ReactModal from 'react-modal';
 
-import { AnalyticsProvider } from '@bigcommerce/checkout/analytics';
-import { ExtensionProvider } from '@bigcommerce/checkout/checkout-extension';
-import { ErrorBoundary, ErrorLogger } from '@bigcommerce/checkout/error-handling-utils';
-import { getLanguageService, LocaleProvider } from '@bigcommerce/checkout/locale';
-import { CheckoutProvider } from '@bigcommerce/checkout/payment-integration-api';
+import { ExtensionService } from '@bigcommerce/checkout/checkout-extension';
+import {
+    AnalyticsProvider,
+    CheckoutProvider,
+    ExtensionProvider,
+    LocaleProvider,
+    ThemeProvider,
+} from '@bigcommerce/checkout/contexts';
+import { ErrorBoundary } from '@bigcommerce/checkout/error-handling-utils';
+import { getLanguageService } from '@bigcommerce/checkout/locale';
 
 import '../../scss/App.scss';
 
@@ -22,58 +31,66 @@ import Checkout from './Checkout';
 export interface CheckoutAppProps {
     checkoutId: string;
     containerId: string;
+    initialState?: CheckoutInitialState;
     publicPath?: string;
     sentryConfig?: BrowserOptions;
     sentrySampleRate?: number;
 }
 
-export default class CheckoutApp extends Component<CheckoutAppProps> {
-    private checkoutService = createCheckoutService({
-        locale: getLanguageService().getLocale(),
-        shouldWarnMutation: process.env.NODE_ENV === 'development',
-    });
-    private embeddedStylesheet = createEmbeddedCheckoutStylesheet();
-    private embeddedSupport = createEmbeddedCheckoutSupport(getLanguageService());
-    private errorLogger: ErrorLogger;
+const CheckoutApp = (props: CheckoutAppProps): ReactElement => {
+    const { containerId, sentryConfig, publicPath, sentrySampleRate } = props;
 
-    constructor(props: Readonly<CheckoutAppProps>) {
-        super(props);
+    const errorLogger = useMemo(
+        () =>
+            createErrorLogger(
+                { sentry: sentryConfig },
+                {
+                    errorTypes: ['UnrecoverableError'],
+                    publicPath,
+                    sampleRate: sentrySampleRate || 0.1,
+                },
+            ),
+        [],
+    );
+    const languageService = useMemo(() => getLanguageService(), []);
+    const checkoutService = useMemo(
+        () =>
+            createCheckoutService({
+                locale: languageService.getLocale(),
+                shouldWarnMutation: process.env.NODE_ENV === 'development',
+                errorLogger,
+            }),
+        [],
+    );
+    const extensionService = useMemo(() => new ExtensionService(checkoutService, errorLogger), []);
+    const embeddedStylesheet = useMemo(() => createEmbeddedCheckoutStylesheet(), []);
+    const embeddedSupport = useMemo(() => createEmbeddedCheckoutSupport(getLanguageService()), []);
 
-        this.errorLogger = createErrorLogger(
-            { sentry: props.sentryConfig },
-            {
-                errorTypes: ['UnrecoverableError'],
-                publicPath: props.publicPath,
-                sampleRate: props.sentrySampleRate ? props.sentrySampleRate : 0.1,
-            },
-        );
-    }
-
-    componentDidMount(): void {
-        const { containerId } = this.props;
-
+    useEffect(() => {
         ReactModal.setAppElement(`#${containerId}`);
-    }
+    }, []);
 
-    render() {
-        return (
-            <ErrorBoundary logger={this.errorLogger}>
-                <LocaleProvider checkoutService={this.checkoutService}>
-                    <CheckoutProvider checkoutService={this.checkoutService}>
-                        <AnalyticsProvider checkoutService={this.checkoutService}>
-                            <ExtensionProvider checkoutService={this.checkoutService}>
+    return (
+        <ErrorBoundary errorLogger={errorLogger}>
+            <LocaleProvider checkoutService={checkoutService} languageService={languageService}>
+                <CheckoutProvider checkoutService={checkoutService} errorLogger={errorLogger}>
+                    <AnalyticsProvider checkoutService={checkoutService}>
+                        <ExtensionProvider extensionService={extensionService}>
+                            <ThemeProvider>
                                 <Checkout
-                                    {...this.props}
+                                    {...props}
                                     createEmbeddedMessenger={createEmbeddedCheckoutMessenger}
-                                    embeddedStylesheet={this.embeddedStylesheet}
-                                    embeddedSupport={this.embeddedSupport}
-                                    errorLogger={this.errorLogger}
+                                    embeddedStylesheet={embeddedStylesheet}
+                                    embeddedSupport={embeddedSupport}
+                                    errorLogger={errorLogger}
                                 />
-                            </ExtensionProvider>
-                        </AnalyticsProvider>
-                    </CheckoutProvider>
-                </LocaleProvider>
-            </ErrorBoundary>
-        );
-    }
-}
+                            </ThemeProvider>
+                        </ExtensionProvider>
+                    </AnalyticsProvider>
+                </CheckoutProvider>
+            </LocaleProvider>
+        </ErrorBoundary>
+    );
+};
+
+export default CheckoutApp;

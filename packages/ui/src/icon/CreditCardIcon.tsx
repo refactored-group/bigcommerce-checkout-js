@@ -1,7 +1,7 @@
-import React, { FunctionComponent, memo } from 'react';
+import React, { type FunctionComponent, memo, Suspense } from 'react';
 
+import { IconSize } from './IconContainer';
 import { getPaymentMethodIconComponent } from './mapFromPaymentMethodCardType';
-import { IconSize } from './withIconContainer';
 
 export interface CreditCardIconProps {
     cardType?: string;
@@ -17,7 +17,9 @@ const CreditCardIcon: FunctionComponent<CreditCardIconProps> = ({ cardType }) =>
     const IconComponent = getPaymentMethodIconComponent(cardType);
 
     return IconComponent ? (
-        <IconComponent {...iconProps} />
+        <Suspense>
+            <IconComponent {...iconProps} />
+        </Suspense>
     ) : (
         <div className="cardIcon-icon cardIcon-icon--default icon icon--medium" />
     );

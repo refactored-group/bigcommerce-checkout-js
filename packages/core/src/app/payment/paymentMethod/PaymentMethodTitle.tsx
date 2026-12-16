@@ -1,42 +1,78 @@
-import { CardInstrument, LanguageService, PaymentMethod } from '@bigcommerce/checkout-sdk';
+import {
+    type CardInstrument,
+    type CheckoutSettings,
+    type LanguageService,
+    type PaymentMethod,
+} from '@bigcommerce/checkout-sdk';
 import { number } from 'card-validator';
+import classNames from 'classnames';
 import { compact } from 'lodash';
-import React, { FunctionComponent, memo, ReactNode } from 'react';
+import React, { type FunctionComponent, memo, type ReactNode } from 'react';
 
-import { withLanguage, WithLanguageProps } from '@bigcommerce/checkout/locale';
-import { CheckoutContextProps , PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+import { BigCommercePaymentsPayLaterBanner } from '@bigcommerce/checkout/bigcommerce-payments-utils';
+import {
+    type CheckoutContextProps,
+    useCapabilities,
+    useThemeContext,
+} from '@bigcommerce/checkout/contexts';
+import {
+    TranslatedString,
+    withLanguage,
+    type WithLanguageProps,
+} from '@bigcommerce/checkout/locale';
+import { type PaymentFormValues } from '@bigcommerce/checkout/payment-integration-api';
+import {
+    BraintreePaypalCreditBanner,
+    PaypalCommerceCreditBanner,
+} from '@bigcommerce/checkout/paypal-utils';
+import {
+    CreditCardIconList,
+    CreditCardIconListV2,
+    mapFromPaymentMethodCardType,
+} from '@bigcommerce/checkout/ui';
+import { isExperimentEnabled } from '@bigcommerce/checkout/utility';
 
 import { withCheckout } from '../../checkout';
-import { connectFormik, ConnectFormikProps } from '../../common/form';
-import { CreditCardIconList, mapFromPaymentMethodCardType } from '../creditCard';
+import { connectFormik, type ConnectFormikProps } from '../../common/form';
 
-import BraintreePaypalCreditDescription from './BraintreePaypalCreditDescription';
 import { hasCreditCardNumber } from './CreditCardFieldsetValues';
 import getPaymentMethodDisplayName from './getPaymentMethodDisplayName';
 import getPaymentMethodName from './getPaymentMethodName';
 import { isHostedCreditCardFieldsetValues } from './HostedCreditCardFieldsetValues';
 import PaymentMethodId from './PaymentMethodId';
 import PaymentMethodType from './PaymentMethodType';
-import PaypalCommerceCreditDescription from './PaypalCommerceCreditDescription';
+import { type PoDisabledReason } from './usePoMethodDisabledReason';
 
 export interface PaymentMethodTitleProps {
     method: PaymentMethod;
     isSelected?: boolean;
+    disabledReason?: PoDisabledReason;
     onUnhandledError?(error: Error): void;
 }
 
 interface WithPaymentTitleProps {
     instruments: CardInstrument[];
+    checkoutSettings: CheckoutSettings;
+    storeCountryCode: string;
     cdnBasePath: string;
 }
 
-function getPaymentMethodTitle(
+interface PaymentMethodSubtitleProps {
+    onUnhandledError?(error: Error): void;
+    methodId: string;
+}
+
+type SubtitleType = ReactNode | ((subtitleProps?: PaymentMethodSubtitleProps) => ReactNode);
+
+export function getPaymentMethodTitle(
     language: LanguageService,
     basePath: string,
+    checkoutSettings: CheckoutSettings,
+    storeCountryCode: string,
 ): (method: PaymentMethod) => {
     logoUrl: string;
-    titleText: string,
-    subtitle?: ReactNode | ((subtitleProps?: { onUnhandledError?(error: Error): void }) => ReactNode)
+    titleText: string;
+    subtitle?: SubtitleType;
 } {
     const cdnPath = (path: string) => `${basePath}${path}`;
 
@@ -48,7 +84,13 @@ function getPaymentMethodTitle(
         const methodDisplayName = getPaymentMethodDisplayName(language)(method);
         // TODO: API could provide the data below so UI can read simply read it.
         // However, I'm not sure how we deal with translation yet. TBC.
-        const customTitles: { [key: string]: { logoUrl: string; titleText: string, subtitle?: ReactNode } } = {
+        const customTitles: {
+            [key: string]: {
+                logoUrl: string;
+                titleText: string;
+                subtitle?: ReactNode | ((props: any) => ReactNode);
+            };
+        } = {
             [PaymentMethodType.CreditCard]: {
                 logoUrl: '',
                 titleText: methodName,
@@ -60,7 +102,12 @@ function getPaymentMethodTitle(
             [PaymentMethodId.BraintreePaypalCredit]: {
                 logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo_letter.svg'),
                 titleText: methodDisplayName,
-                subtitle: (props: { onUnhandledError?(error: Error): void }) => <BraintreePaypalCreditDescription {...props} />
+                subtitle: (props: PaymentMethodSubtitleProps): ReactNode => (
+                    <BraintreePaypalCreditBanner
+                        containerId="braintree-credit-banner-container"
+                        {...props}
+                    />
+                ),
             },
             [PaymentMethodType.PaypalCredit]: {
                 logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo_letter.svg'),
@@ -74,14 +121,53 @@ function getPaymentMethodTitle(
                 logoUrl: method.logoUrl || '',
                 titleText: methodDisplayName,
             },
+            [PaymentMethodId.BigCommercePaymentsPayPal]: {
+                logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo.svg'),
+                titleText: '',
+                subtitle: (props: PaymentMethodSubtitleProps) => (
+                    <BigCommercePaymentsPayLaterBanner
+                        containerId="bigcommerce-payments-banner-container"
+                        {...props}
+                    />
+                ),
+            },
+            [PaymentMethodId.BigCommercePaymentsPayLater]: {
+                logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo_letter.svg'),
+                titleText: methodDisplayName,
+                subtitle: (props: PaymentMethodSubtitleProps) => (
+                    <BigCommercePaymentsPayLaterBanner
+                        containerId="bigcommerce-payments-paylater-banner-container"
+                        {...props}
+                    />
+                ),
+            },
+            [PaymentMethodId.BigCommercePaymentsAlternativeMethod]: {
+                logoUrl: method.logoUrl || '',
+                titleText: method.logoUrl ? '' : methodDisplayName,
+            },
+            [PaymentMethodId.BigCommercePaymentsInvoices]: {
+                logoUrl: method.logoUrl || '',
+                titleText: methodDisplayName,
+            },
             [PaymentMethodId.PaypalCommerce]: {
                 logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo.svg'),
                 titleText: '',
+                subtitle: (props: PaymentMethodSubtitleProps) => (
+                    <PaypalCommerceCreditBanner
+                        containerId="paypal-commerce-banner-container"
+                        {...props}
+                    />
+                ),
             },
             [PaymentMethodId.PaypalCommerceCredit]: {
                 logoUrl: cdnPath('/img/payment-providers/paypal_commerce_logo_letter.svg'),
                 titleText: methodDisplayName,
-                subtitle: (props: { onUnhandledError?(error: Error): void }) => <PaypalCommerceCreditDescription {...props} />
+                subtitle: (props: PaymentMethodSubtitleProps) => (
+                    <PaypalCommerceCreditBanner
+                        containerId="paypal-commerce-credit-banner-container"
+                        {...props}
+                    />
+                ),
             },
             [PaymentMethodId.PaypalCommerceAlternativeMethod]: {
                 logoUrl: method.logoUrl || '',
@@ -96,7 +182,13 @@ function getPaymentMethodTitle(
                 titleText: language.translate('payment.affirm_display_name_text'),
             },
             [PaymentMethodId.Afterpay]: {
-                logoUrl: cdnPath('/img/payment-providers/afterpay-badge-blackonmint.png'),
+                logoUrl:
+                    isExperimentEnabled(
+                        checkoutSettings,
+                        'PROJECT-6993.change_afterpay_logo_for_us_stores',
+                    ) && storeCountryCode === 'US'
+                        ? cdnPath('/img/payment-providers/afterpay-new-us.svg')
+                        : cdnPath('/img/payment-providers/afterpay-badge-blackonmint.png'),
                 titleText: methodName,
             },
             [PaymentMethodId.AmazonPay]: {
@@ -123,39 +215,38 @@ function getPaymentMethodTitle(
                 logoUrl: cdnPath('/img/payment-providers/google-pay.png'),
                 titleText: '',
             },
-            [PaymentMethodId.DigitalRiver]: {
-                logoUrl: '',
-                titleText: language.translate('payment.digitalriver_display_name_text'),
-            },
             [PaymentMethodId.Humm]: {
                 logoUrl: cdnPath('/img/payment-providers/humm-checkout-header.png'),
                 titleText: '',
             },
             [PaymentMethodId.Klarna]: {
-                logoUrl: cdnPath('/img/payment-providers/klarna-header.png'),
+                logoUrl: method.initializationData?.enableBillie
+                    ? cdnPath('/img/payment-providers/klarna-billie-header.png')
+                    : cdnPath('/img/payment-providers/klarna-header.png'),
                 titleText: methodDisplayName,
-            },
-            [PaymentMethodId.Laybuy]: {
-                logoUrl: cdnPath('/img/payment-providers/laybuy-checkout-header.png'),
-                titleText: '',
-            },
-            [PaymentMethodId.Masterpass]: {
-                logoUrl: 'https://masterpass.com/dyn/img/acc/global/mp_mark_hor_blk.svg',
-                titleText: '',
-            },
-            [PaymentMethodId.Opy]: {
-                logoUrl: cdnPath(
-                    `/img/payment-providers/${method.config.logo ?? 'opy_default.svg'}`,
-                ),
-                titleText: '',
             },
             [PaymentMethodType.Paypal]: {
                 // TODO: method.id === PaymentMethodId.BraintreeVenmo should be removed after the PAYPAL-1380.checkout_button_strategies_update experiment removal
                 logoUrl:
                     method.id === PaymentMethodId.BraintreeVenmo && method.logoUrl
                         ? method.logoUrl
-                        : cdnPath('/img/payment-providers/paypalpaymentsprouk.png'),
+                        : cdnPath('/img/payment-providers/paypal.svg'),
                 titleText: '',
+                subtitle: (props: PaymentMethodSubtitleProps): ReactNode => {
+                    if (
+                        method.id === PaymentMethodId.BraintreePaypalCredit ||
+                        method.id === PaymentMethodId.BraintreePaypal
+                    ) {
+                        return (
+                            <BraintreePaypalCreditBanner
+                                containerId="braintree-banner-container"
+                                {...props}
+                            />
+                        );
+                    }
+
+                    return null;
+                },
             },
             [PaymentMethodId.Quadpay]: {
                 logoUrl: cdnPath('/img/payment-providers/quadpay.png'),
@@ -169,12 +260,6 @@ function getPaymentMethodTitle(
                 logoUrl: cdnPath('/img/payment-providers/zip.png'),
                 titleText: language.translate('payment.zip_display_name_text'),
             },
-            [PaymentMethodType.Barclaycard]: {
-                logoUrl: cdnPath(
-                    `/img/payment-providers/barclaycard_${method.id.toLowerCase()}.png`,
-                ),
-                titleText: '',
-            },
             [PaymentMethodId.AdyenV2]: {
                 logoUrl: `https://checkoutshopper-live.adyen.com/checkoutshopper/images/logos/${
                     method.method === 'scheme' ? 'card' : method.method
@@ -185,13 +270,6 @@ function getPaymentMethodTitle(
                 logoUrl: `https://checkoutshopper-live.adyen.com/checkoutshopper/images/logos/${
                     method.method === 'scheme' ? 'card' : method.method
                 }.svg`,
-                titleText: methodDisplayName,
-            },
-            [PaymentMethodId.Mollie]: {
-                logoUrl:
-                    method.method === 'credit_card'
-                        ? ''
-                        : cdnPath(`/img/payment-providers/mollie_${method.method}.svg`),
                 titleText: methodDisplayName,
             },
             [PaymentMethodId.Checkoutcom]: {
@@ -218,29 +296,60 @@ function getPaymentMethodTitle(
                         ? language.translate('payment.stripe_sepa_display_name_text')
                         : methodName,
             },
-            [PaymentMethodId.WorldpayAccess]: {
-                logoUrl: '',
-                titleText: language.translate('payment.credit_debit_card_text'),
-            },
         };
 
+        if (method.gateway === PaymentMethodId.WorldpayAccess) {
+            if (method.id === PaymentMethodId.WorldpayAccessOpenBanking) {
+                return { logoUrl: '', titleText: methodDisplayName };
+            }
+
+            if (method.id === 'credit_card' || method.id === PaymentMethodId.WorldpayAccess) {
+                return {
+                    logoUrl: '',
+                    titleText: language.translate('payment.credit_debit_card_text'),
+                };
+            }
+        }
+
+        if (method.id === PaymentMethodId.WorldpayAccess) {
+            return { logoUrl: '', titleText: language.translate('payment.credit_debit_card_text') };
+        }
 
         if (method.gateway === PaymentMethodId.BlueSnapDirect) {
             if (method.id === 'credit_card') {
-                return { logoUrl: '', titleText: language.translate('payment.credit_card_text') };
+                return { logoUrl: '', titleText: methodDisplayName };
             }
 
             if (method.id === 'ecp') {
-                return { logoUrl: '', titleText: language.translate('payment.bluesnap_direct_electronic_check_label') };
+                return { logoUrl: '', titleText: methodDisplayName };
             }
 
             if (method.id === 'banktransfer') {
-                return { logoUrl: '', titleText: language.translate('payment.bluesnap_direct_local_bank_transfer_label') };
+                return {
+                    logoUrl: '',
+                    titleText: language.translate(
+                        'payment.bluesnap_direct_local_bank_transfer_label',
+                    ),
+                };
             }
         }
 
         if (method.id === PaymentMethodId.PaypalCommerceVenmo) {
             return customTitles[PaymentMethodId.PaypalCommerceAlternativeMethod];
+        }
+
+        if (
+            method.gateway === PaymentMethodId.BigCommercePaymentsAlternativeMethod &&
+            method.id === PaymentMethodId.Klarna
+        ) {
+            return {
+                logoUrl: cdnPath('/img/payment-providers/klarna.png'),
+                titleText: methodDisplayName,
+            };
+        }
+
+        if (method.id === PaymentMethodId.BigCommercePaymentsVenmo) {
+            return customTitles[PaymentMethodId.BigCommercePaymentsAlternativeMethod];
         }
 
         // KLUDGE: 'paypal' is actually a credit card method. It is the only
@@ -254,7 +363,10 @@ function getPaymentMethodTitle(
         }
 
         if (method.id === PaymentMethodId.Ratepay) {
-            return { logoUrl: method.logoUrl || '', titleText: language.translate('payment.ratepay.payment_method_title')};
+            return {
+                logoUrl: method.logoUrl || '',
+                titleText: language.translate('payment.ratepay.payment_method_title'),
+            };
         }
 
         return (
@@ -269,10 +381,14 @@ function getPaymentMethodTitle(
 function getInstrumentForMethod(
     instruments: CardInstrument[],
     method: PaymentMethod,
-    values: PaymentFormValues
+    values: PaymentFormValues,
 ): CardInstrument | undefined {
-    const instrumentsForMethod = instruments.filter(instrument => instrument.provider === method.id);
-    const selectedInstrument = instrumentsForMethod.find(instrument => instrument.bigpayToken === values.instrumentId);
+    const instrumentsForMethod = instruments.filter(
+        (instrument) => instrument.provider === method.id,
+    );
+    const selectedInstrument = instrumentsForMethod.find(
+        (instrument) => instrument.bigpayToken === values.instrumentId,
+    );
 
     return selectedInstrument;
 }
@@ -282,9 +398,30 @@ const PaymentMethodTitle: FunctionComponent<
         WithLanguageProps &
         WithPaymentTitleProps &
         ConnectFormikProps<PaymentFormValues>
-> = ({ cdnBasePath, onUnhandledError, formik: { values }, instruments, isSelected, language, method }) => {
+> = ({
+    cdnBasePath,
+    checkoutSettings,
+    storeCountryCode,
+    disabledReason,
+    onUnhandledError,
+    formik: { values },
+    instruments,
+    isSelected,
+    language,
+    method,
+}) => {
+    const {
+        payment: { poConfig },
+    } = useCapabilities();
+    const { enhancedThemeV1 } = useThemeContext();
+    const cardTypes = compact(method.supportedCards.map(mapFromPaymentMethodCardType));
     const methodName = getPaymentMethodName(language)(method);
-    const { logoUrl, titleText, subtitle } = getPaymentMethodTitle(language, cdnBasePath)(method);
+    const { logoUrl, titleText, subtitle } = getPaymentMethodTitle(
+        language,
+        cdnBasePath,
+        checkoutSettings,
+        storeCountryCode,
+    )(method);
 
     const getSelectedCardType = () => {
         if (!isSelected) {
@@ -313,41 +450,85 @@ const PaymentMethodTitle: FunctionComponent<
     };
 
     const getSubtitle = () => {
-        const node = subtitle instanceof Function ? subtitle({ onUnhandledError }) : subtitle;
+        const node =
+            subtitle instanceof Function
+                ? subtitle({ onUnhandledError, methodId: method.id })
+                : subtitle;
 
-        return node ? <div className="paymentProviderHeader-subtitleContainer">
-            {node}
-        </div> : null
-    }
+        return node ? <div className="paymentProviderHeader-subtitleContainer">{node}</div> : null;
+    };
 
     return (
-        <div className="paymentProviderHeader-container">
+        <div
+            className={classNames('paymentProviderHeader-container', {
+                'paymentProviderHeader-container-googlePay': method.id.includes('googlepay'),
+                'paymentProviderHeader-container--compactCards':
+                    enhancedThemeV1 && cardTypes.length > 0,
+            })}
+        >
             <div
-                className="paymentProviderHeader-nameContainer"
+                className={classNames('paymentProviderHeader-nameContainer', {
+                    'paymentProviderHeader-poDisabledContainer': Boolean(disabledReason),
+                })}
                 data-test={`payment-method-${method.id}`}
             >
                 {logoUrl && (
                     <img
-                        alt={methodName}
-                        className="paymentProviderHeader-img"
+                        alt={`${methodName} icon`}
+                        className={classNames(
+                            'paymentProviderHeader-img',
+                            { 'paymentProviderHeader-img-applePay': method.id === 'applepay' },
+                            {
+                                'paymentProviderHeader-img-googlePay':
+                                    method.id.includes('googlepay'),
+                            },
+                        )}
                         data-test="payment-method-logo"
                         src={logoUrl}
                     />
                 )}
 
                 {titleText && (
-                    <div aria-level={6} className="paymentProviderHeader-name" data-test="payment-method-name" role="heading">
+                    <div
+                        className="paymentProviderHeader-name optimizedCheckout-headingSecondary sub-header"
+                        data-test="payment-method-name"
+                    >
                         {titleText}
                     </div>
                 )}
-
+                {disabledReason && titleText && (
+                    <div
+                        className="paymentProviderHeader-poDisabledMessage"
+                        data-test={`payment-method-disabled-${method.id}`}
+                    >
+                        {disabledReason === 'creditLimit' ? (
+                            <TranslatedString id="payment.errors.disabled_PO_number_credit" />
+                        ) : (
+                            <TranslatedString
+                                data={{
+                                    currency: poConfig?.creditLimitCheck?.currency ?? '',
+                                    name: titleText,
+                                }}
+                                id="payment.errors.disabled_PO_number_currency_mismatch"
+                            />
+                        )}
+                    </div>
+                )}
                 {getSubtitle()}
             </div>
             <div className="paymentProviderHeader-cc">
-                <CreditCardIconList
-                    cardTypes={compact(method.supportedCards.map(mapFromPaymentMethodCardType))}
-                    selectedCardType={getSelectedCardType()}
-                />
+                {enhancedThemeV1 ? (
+                    <CreditCardIconListV2
+                        cardTypes={cardTypes}
+                        moreCardsLabel={language.translate('payment.credit_card_more_cards_action')}
+                        selectedCardType={getSelectedCardType()}
+                    />
+                ) : (
+                    <CreditCardIconList
+                        cardTypes={cardTypes}
+                        selectedCardType={getSelectedCardType()}
+                    />
+                )}
             </div>
         </div>
     );
@@ -365,8 +546,12 @@ function mapToCheckoutProps({ checkoutState }: CheckoutContextProps): WithPaymen
         return null;
     }
 
+    const storeCountryCode = config.storeProfile.storeCountryCode;
+
     return {
         instruments,
+        checkoutSettings: config.checkoutSettings,
+        storeCountryCode,
         cdnBasePath: config.cdnPath,
     };
 }

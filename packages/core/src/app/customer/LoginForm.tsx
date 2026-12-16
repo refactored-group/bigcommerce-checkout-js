@@ -1,42 +1,46 @@
-import { FormikProps, withFormik } from 'formik';
+import { type FormikProps, withFormik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent, memo, useCallback } from 'react';
+import React, { type FunctionComponent, memo, useCallback, useEffect } from 'react';
 import { object, string } from 'yup';
 
+import {
+    useCheckout,
+    useSetCheckoutStepHeaderAction,
+    useThemeContext,
+} from '@bigcommerce/checkout/contexts';
 import { preventDefault } from '@bigcommerce/checkout/dom-utils';
 import {
     TranslatedHtml,
     TranslatedLink,
     TranslatedString,
     withLanguage,
-    WithLanguageProps,
+    type WithLanguageProps,
 } from '@bigcommerce/checkout/locale';
-
-import { Alert, AlertType } from '../ui/alert';
-import { Button, ButtonVariant } from '../ui/button';
-import { Fieldset, Form, Legend } from '../ui/form';
+import {
+    Alert,
+    AlertType,
+    Button,
+    ButtonVariant,
+    Fieldset,
+    Form,
+    Legend,
+} from '@bigcommerce/checkout/ui';
 
 import CustomerViewType from './CustomerViewType';
 import EmailField from './EmailField';
 import getEmailValidationSchema from './getEmailValidationSchema';
 import mapErrorMessage from './mapErrorMessage';
 import PasswordField from './PasswordField';
+import { RedirectToStorefrontLogin } from './RedirectToStorefrontLogin';
+import { useCreateAccount } from './useCreateAccount';
 
 export interface LoginFormProps {
-    canCancel?: boolean;
     continueAsGuestButtonLabelId: string;
     email?: string;
-    forgotPasswordUrl: string;
-    isSignInEmailEnabled?: boolean;
-    isSendingSignInEmail?: boolean;
-    isSigningIn?: boolean;
-    isExecutingPaymentMethodCheckout?: boolean;
-    signInError?: Error;
-    signInEmailError?: Error;
+    isEmbedded?: boolean;
     viewType?: Omit<CustomerViewType, 'guest'>;
-    passwordlessLogin?: boolean;
-    shouldShowCreateAccountLink?: boolean;
     isFloatingLabelEnabled?: boolean;
+    signInError?: Error;
     onCancel?(): void;
     onCreateAccount?(): void;
     onChangeEmail?(email: string): void;
@@ -51,26 +55,84 @@ export interface LoginFormValues {
 }
 
 const LoginForm: FunctionComponent<
-    LoginFormProps & WithLanguageProps & FormikProps<LoginFormValues>
+    LoginFormProps & FormikProps<LoginFormValues> & WithLanguageProps
 > = ({
-    canCancel,
     continueAsGuestButtonLabelId,
-    forgotPasswordUrl,
     email,
-    isSignInEmailEnabled,
-    isSigningIn,
-    isExecutingPaymentMethodCheckout,
+    isEmbedded,
     language,
+    signInError,
     onCancel = noop,
     onChangeEmail,
     onContinueAsGuest,
     onCreateAccount = noop,
     onSendLoginEmail = noop,
-    signInError,
-    shouldShowCreateAccountLink,
     isFloatingLabelEnabled,
     viewType = CustomerViewType.Login,
 }) => {
+    const { enhancedThemeV1 } = useThemeContext();
+    const handleCreateAccount = useCreateAccount(onCreateAccount);
+    const setHeaderAction = useSetCheckoutStepHeaderAction();
+    const { checkoutState } = useCheckout(
+        ({
+            data: { getCart, getConfig },
+            statuses: { isExecutingPaymentMethodCheckout, isSigningIn },
+        }) => ({
+            cart: getCart(),
+            config: getConfig(),
+            isExecutingPaymentMethodCheckout: isExecutingPaymentMethodCheckout(),
+            isSigningIn: isSigningIn(),
+        }),
+    );
+
+    const {
+        data: { getCart, getConfig },
+        statuses: { isExecutingPaymentMethodCheckout, isSigningIn },
+    } = checkoutState;
+    const cart = getCart();
+    const config = getConfig();
+
+    if (!cart || !config) {
+        throw new Error('cart is not available');
+    }
+
+    const {
+        checkoutSettings: {
+            isAccountCreationEnabled: shouldShowCreateAccountLink,
+            isSignInEmailEnabled,
+            guestCheckoutEnabled: canCancel,
+            shouldRedirectToStorefrontForAuth,
+        },
+        links: { forgotPasswordLink: forgotPasswordUrl },
+    } = config;
+
+    const isBuyNowCart = cart.source === 'BUY_NOW';
+
+    const showContinueAsGuestHeaderAction =
+        enhancedThemeV1 && canCancel && viewType === CustomerViewType.Login;
+
+    useEffect(() => {
+        if (!showContinueAsGuestHeaderAction) {
+            setHeaderAction(null);
+
+            return;
+        }
+
+        setHeaderAction(
+            <a
+                className="body-cta"
+                data-test="customer-continue-as-guest-link"
+                href="#"
+                id="checkout-customer-continue-as-guest"
+                onClick={preventDefault(onCancel)}
+            >
+                <TranslatedString id="customer.continue_checkout_as_guest_action" />
+            </a>,
+        );
+
+        return () => setHeaderAction(null);
+    }, [showContinueAsGuestHeaderAction, onCancel, setHeaderAction]);
+
     const changeEmailLink = useCallback(() => {
         if (!email) {
             return null;
@@ -123,63 +185,86 @@ const LoginForm: FunctionComponent<
                     <Alert type={AlertType.Error}>
                         <TranslatedLink
                             id="customer.guest_temporary_disabled"
-                            onClick={onCreateAccount}
+                            onClick={handleCreateAccount}
                         />
                     </Alert>
                 )}
 
                 {(viewType === CustomerViewType.Login ||
                     viewType === CustomerViewType.EnforcedLogin) && (
-                    <EmailField isFloatingLabelEnabled={isFloatingLabelEnabled} onChange={onChangeEmail} />
+                    <EmailField
+                        isFloatingLabelEnabled={isFloatingLabelEnabled}
+                        onChange={onChangeEmail}
+                    />
                 )}
 
-                <PasswordField isFloatingLabelEnabled={isFloatingLabelEnabled} />
+                {!shouldRedirectToStorefrontForAuth && (
+                    <PasswordField isFloatingLabelEnabled={isFloatingLabelEnabled} />
+                )}
 
-                <p className="form-legend-container">
+                <p className="form-legend-container body-cta">
                     <span>
-                        { isSignInEmailEnabled &&
+                        {isSignInEmailEnabled && !isEmbedded && !isBuyNowCart && (
                             <TranslatedLink
                                 id="login_email.link"
-                                onClick={ onSendLoginEmail }
+                                onClick={onSendLoginEmail}
                                 testId="customer-signin-link"
                             />
-                        }
-                        { !isSignInEmailEnabled &&
-                            <a
-                                data-test="forgot-password-link"
-                                href={ forgotPasswordUrl }
-                                rel="noopener noreferrer"
-                                target="_blank"
-                            >
-                                <TranslatedString id="customer.forgot_password_action" />
-                            </a>
-                        }
+                        )}
+                        {!isSignInEmailEnabled &&
+                            !isEmbedded &&
+                            !shouldRedirectToStorefrontForAuth && (
+                                <a
+                                    data-test="forgot-password-link"
+                                    href={forgotPasswordUrl}
+                                    rel="noopener noreferrer"
+                                    target="_blank"
+                                >
+                                    <TranslatedString id="customer.forgot_password_action" />
+                                </a>
+                            )}
                     </span>
-                    { viewType === CustomerViewType.Login && shouldShowCreateAccountLink &&
-                        <span>
-                            <TranslatedLink
-                                id="customer.create_account_to_continue_text"
-                                onClick={onCreateAccount}
-                            />
-                        </span>
-                    }
+                    {!enhancedThemeV1 &&
+                        viewType === CustomerViewType.Login &&
+                        shouldShowCreateAccountLink && (
+                            <span>
+                                <TranslatedLink
+                                    id="customer.create_account_to_continue_text"
+                                    onClick={handleCreateAccount}
+                                />
+                            </span>
+                        )}
                 </p>
 
                 <div className="form-actions">
-                    <Button
-                        disabled={isSigningIn || isExecutingPaymentMethodCheckout}
-                        id="checkout-customer-continue"
-                        isLoading={isSigningIn || isExecutingPaymentMethodCheckout}
-                        testId="customer-continue-button"
-                        type="submit"
-                        variant={ButtonVariant.Primary}
-                    >
-                        <TranslatedString id="customer.sign_in_action" />
-                    </Button>
+                    {shouldRedirectToStorefrontForAuth ? (
+                        <RedirectToStorefrontLogin
+                            isDisabled={isSigningIn() || isExecutingPaymentMethodCheckout()}
+                            isLoading={isSigningIn() || isExecutingPaymentMethodCheckout()}
+                        />
+                    ) : (
+                        <Button
+                            className="body-bold"
+                            disabled={isSigningIn() || isExecutingPaymentMethodCheckout()}
+                            id="checkout-customer-continue"
+                            isLoading={isSigningIn() || isExecutingPaymentMethodCheckout()}
+                            testId="customer-continue-button"
+                            type="submit"
+                            variant={ButtonVariant.Primary}
+                        >
+                            <TranslatedString
+                                id={
+                                    enhancedThemeV1
+                                        ? 'customer.sign_in_action_v2'
+                                        : 'customer.sign_in_action'
+                                }
+                            />
+                        </Button>
+                    )}
 
                     {viewType === CustomerViewType.SuggestedLogin && (
                         <a
-                            className="button optimizedCheckout-buttonSecondary"
+                            className="button optimizedCheckout-buttonSecondary body-bold"
                             data-test="customer-guest-continue"
                             href="#"
                             id="checkout-guest-continue"
@@ -189,11 +274,26 @@ const LoginForm: FunctionComponent<
                         </a>
                     )}
 
+                    {enhancedThemeV1 &&
+                        viewType === CustomerViewType.Login &&
+                        shouldShowCreateAccountLink && (
+                            <a
+                                className="button optimizedCheckout-buttonSecondary body-bold"
+                                data-test="customer-create-account-button"
+                                href="#"
+                                id="checkout-customer-create-account"
+                                onClick={preventDefault(handleCreateAccount)}
+                            >
+                                <TranslatedString id="customer.create_account_instead_action" />
+                            </a>
+                        )}
+
                     {canCancel &&
                         viewType !== CustomerViewType.EnforcedLogin &&
-                        viewType !== CustomerViewType.SuggestedLogin && (
+                        viewType !== CustomerViewType.SuggestedLogin &&
+                        !(enhancedThemeV1 && viewType === CustomerViewType.Login) && (
                             <a
-                                className="button optimizedCheckout-buttonSecondary"
+                                className="button optimizedCheckout-buttonSecondary body-bold"
                                 data-test="customer-cancel-button"
                                 href="#"
                                 id="checkout-customer-cancel"

@@ -1,26 +1,26 @@
 import {
-    CheckoutSelectors,
-    CheckoutService,
+    type CheckoutSelectors,
+    type CheckoutService,
     createCheckoutService,
     createLanguageService,
-    PaymentInitializeOptions,
+    type PaymentInitializeOptions,
 } from '@bigcommerce/checkout-sdk';
 import { render } from '@testing-library/react';
 import { Formik } from 'formik';
 import { noop } from 'lodash';
-import React, { FunctionComponent } from 'react';
+import React, { type FunctionComponent } from 'react';
 
 import {
-    createLocaleContext,
-    LocaleContext,
-    LocaleContextType,
-} from '@bigcommerce/checkout/locale';
-import {
     CheckoutProvider,
+    LocaleContext,
+    type LocaleContextType,
     PaymentFormContext,
-    PaymentFormContextProps,
+    type PaymentFormContextProps,
+} from '@bigcommerce/checkout/contexts';
+import { createLocaleContext } from '@bigcommerce/checkout/locale';
+import {
     PaymentMethodId,
-    PaymentMethodProps,
+    type PaymentMethodProps,
 } from '@bigcommerce/checkout/payment-integration-api';
 import {
     getCart,
@@ -41,7 +41,7 @@ describe('BoltClientPaymentMethod', () => {
         [options: PaymentInitializeOptions]
     >;
     let localeContext: LocaleContextType;
-    let paymentContext: PaymentFormContextProps;
+    let paymentContext!: PaymentFormContextProps;
     let PaymentMethodTest: FunctionComponent;
 
     beforeEach(() => {
