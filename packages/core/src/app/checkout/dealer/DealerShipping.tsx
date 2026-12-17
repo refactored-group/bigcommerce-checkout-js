@@ -210,7 +210,7 @@ interface DealerProps {
     setWithAmmoSubscription(enabled: boolean): void;
     setFFLtoOrderComments(enabled: boolean): void;
     fflProducts: Array<import('./utils').FflProductRestriction>;
-    onConfirmedItems?(ids: string[], manualShipping?: boolean): void;
+    onConfirmedItems?(ids: string[], manualShipping?: boolean, restoredShopper?: Address): void;
     step: import('../CheckoutStepStatus').default;
     setIsMultishippingMode(value: boolean): void;
     storeHash: string;
@@ -823,6 +823,43 @@ export class DealerShipping extends React.PureComponent<
                 )
             );
         });
+    }
+
+    // A restored split can show a saved address without firing the address selector.
+    // Only confirm it once the current shipment owns the shopper's items.
+    private getRestoredShopperAddress(): Address | undefined {
+        const { customer, customerAddressSelection } = this.props;
+
+        if (customer.isGuest || customerAddressSelection || this.hasAmmunition()) {
+            return undefined;
+        }
+
+        const shipment = this.getCustomerItemsConsignment(this.state.customerAddressSelection);
+
+        if (
+            !shipment ||
+            shipment.selectedPickupOption ||
+            hasDealerCompany(shipment.shippingAddress)
+        ) {
+            return undefined;
+        }
+
+        const items = this.getCustomerLineItems();
+
+        if (
+            shipment.lineItemIds.length !== items.length ||
+            !items.every(({ itemId }) => shipment.lineItemIds.includes(itemId))
+        ) {
+            return undefined;
+        }
+
+        const { shippingAddress } = shipment;
+
+        return customer.addresses.some((address) =>
+            isSameConsignmentDestination(address, shippingAddress),
+        )
+            ? shippingAddress
+            : undefined;
     }
 
     private getSelectedCustomerAddress(): Address | undefined {
@@ -2604,6 +2641,8 @@ export class DealerShipping extends React.PureComponent<
                     this.getFFLItems().length
                         ? this.getDealerLineItems().map(({ itemId }) => normalizeLineItemId(itemId))
                         : [],
+                    false,
+                    this.getRestoredShopperAddress(),
                 );
 
                 if (shippingConfirmation) {

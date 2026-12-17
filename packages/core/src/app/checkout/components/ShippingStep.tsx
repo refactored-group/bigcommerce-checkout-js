@@ -177,8 +177,17 @@ const ShippingStep: React.FC<ShippingStepProps> = ({
                                 fflToOrderComments={delivery.includeDealer}
                                 isMultiShippingMode={true}
                                 navigateNextStep={navigateNextStep}
-                                onConfirmedItems={(dealerItemIds, manualShipping = false) =>
-                                    delivery.change({ dealerItemIds, manualShipping })
+                                onConfirmedItems={(
+                                    dealerItemIds,
+                                    manualShipping = false,
+                                    restoredShopper,
+                                ) =>
+                                    delivery.change({
+                                        dealerItemIds,
+                                        manualShipping,
+                                        ...(enhancedThemeV1 &&
+                                            restoredShopper && { shopper: restoredShopper }),
+                                    })
                                 }
                                 onCreateAccount={onCreateAccount}
                                 onHandoffError={delivery.log}
