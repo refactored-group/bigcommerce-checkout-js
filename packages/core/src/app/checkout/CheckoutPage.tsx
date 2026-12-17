@@ -59,6 +59,7 @@ import { hasSelectedShippingOptions, isUsingMultiShipping } from '../shipping';
 import { ShippingOptionExpiredError } from '../shipping/shippingOption';
 
 import { BillingDestinationContext, getBillingDestinations } from './billingDestinations';
+import { BillingDraftProvider } from './BillingDraftProvider';
 import type CheckoutStepStatus from './CheckoutStepStatus';
 import CheckoutStepType from './CheckoutStepType';
 import type CheckoutSupport from './CheckoutSupport';
@@ -752,8 +753,8 @@ const Checkout = ({
                     />
                 );
 
-            case CheckoutStepType.Payment:
-                return (
+            case CheckoutStepType.Payment: {
+                const payment = (
                     <PaymentStep
                         capabilities={capabilities}
                         cart={cart}
@@ -802,6 +803,13 @@ const Checkout = ({
                         step={step}
                     />
                 );
+
+                return enhancedThemeV1 ? (
+                    <BillingDraftProvider key={deliverySessionKey}>{payment}</BillingDraftProvider>
+                ) : (
+                    payment
+                );
+            }
 
             default:
                 return null;

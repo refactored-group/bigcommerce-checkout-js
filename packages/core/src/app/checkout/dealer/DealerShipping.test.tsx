@@ -162,6 +162,7 @@ const makeProps = (isGuest = false) => {
         isValid: true,
         customerMessage: '',
         navigateNextStep: jest.fn(),
+        onConfirmedItems: jest.fn(),
         onHandoffError: jest.fn(),
         onUnhandledError: jest.fn(),
         onOrderCommentChange: jest.fn(),
@@ -1838,6 +1839,46 @@ describe('DealerShipping ammo reconciliation', () => {
 
         expect(props.navigateNextStep).toHaveBeenCalledWith(false);
     });
+
+    it.each([
+        ['saved home', customerAddress, {}, true],
+        ['unsaved destination', californiaCustomerAddress, {}, false],
+        ['marked destination', { ...customerAddress, company: confirmedDealer.fflID }, {}, false],
+        ['pickup', customerAddress, { selectedPickupOption: { pickupMethodId: 1 } }, false],
+        ['stale item assignment', customerAddress, { lineItemIds: ['regular-1', 'old'] }, false],
+    ])(
+        'identifies a restored %s for billing only after confirmation',
+        async (_, address, shipment, eligible) => {
+            const { props, subject } = makeReadyCommentSubject((next) => {
+                next.cart.lineItems.physicalItems.push({
+                    addedByPromotion: false,
+                    id: 'regular-1',
+                    parentId: null,
+                    quantity: 1,
+                });
+                next.consignments.push({
+                    id: 'customer-consignment',
+                    lineItemIds: ['regular-1'],
+                    shippingAddress: address,
+                    ...shipment,
+                });
+
+                if (address.company) {
+                    next.customer.addresses = [address];
+                }
+            });
+
+            expect(props.onConfirmedItems).not.toHaveBeenCalled();
+            await (subject as any).handleMultiShippingSubmit({ orderComment: '' });
+
+            expect(props.navigateNextStep).toHaveBeenCalledWith(false);
+            expect(props.onConfirmedItems).toHaveBeenCalledWith(
+                ['gun-1'],
+                false,
+                eligible ? customerAddress : undefined,
+            );
+        },
+    );
 
     it('writes the selected license when the iframe company is missing its suffix', async () => {
         const { props, subject } = makeReadyCommentSubject();
