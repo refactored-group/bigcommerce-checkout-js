@@ -12,13 +12,13 @@ steps:
   - 'NX_SKIP_NX_CACHE=true'
 - id: verify-release
   name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:stable'
-  entrypoint: 'python3'
-  args: ['-B', '-m', 'unittest', 'discover', '-s', 'scripts/release']
+  entrypoint: 'sh'
+  args: ['scripts/release/run-python.sh', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/release']
 - id: package
   name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:stable'
-  entrypoint: 'python3'
-  args: ['scripts/release/package_checkout.py', 'dist', '/workspace/checkout-package']
+  entrypoint: 'sh'
+  args: ['scripts/release/run-python.sh', 'scripts/release/package_checkout.py', 'dist', '/workspace/checkout-package']
 - id: publish
   name: 'gcr.io/google.com/cloudsdktool/cloud-sdk:stable'
-  entrypoint: 'python3'
-  args: ['scripts/release/publish.py', '/workspace/checkout-package', '${_WWW_BUCKET}', '--apply']
+  entrypoint: 'sh'
+  args: ['scripts/release/run-python.sh', 'scripts/release/publish.py', '/workspace/checkout-package', '${_WWW_BUCKET}', '--apply']
