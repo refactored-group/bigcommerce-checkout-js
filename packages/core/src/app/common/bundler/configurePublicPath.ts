@@ -10,12 +10,19 @@ export default function configurePublicPath(publicPath?: string): string {
             );
         }
 
-        __webpack_public_path__ = `${scriptPath.split('/').slice(0, -1).join('/')}/`;
+        const [scriptUrl] = scriptPath.split(/[?#]/, 1);
 
-        return __webpack_public_path__;
+        publicPath = scriptUrl.slice(0, scriptUrl.lastIndexOf('/') + 1);
     }
 
-    __webpack_public_path__ = publicPath.substr(-1) === '/' ? publicPath : `${publicPath}/`;
+    const directory = publicPath.endsWith('/') ? publicPath : `${publicPath}/`;
+
+    // The script element keeps its original URL after a redirect. Send integrity-checked
+    // assets directly to the matching static host, even with a cached legacy redirect.
+    __webpack_public_path__ = directory.replace(
+        /^https:\/\/app(-stage)?\.automaticffl\.com\/big_commerce\/checkout\/$/,
+        'https://static$1.automaticffl.com/big-commerce-checkout/',
+    );
 
     return __webpack_public_path__;
 }
