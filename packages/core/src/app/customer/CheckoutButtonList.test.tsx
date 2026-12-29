@@ -62,6 +62,12 @@ describe('CheckoutButtonList', () => {
         expect(screen.queryByText('Or continue with')).not.toBeInTheDocument();
     });
 
+    it('renders no wallet buttons when checkout returns a null provider list', () => {
+        const { container } = renderCheckoutButtonList({ methodIds: null });
+
+        expect(container).toBeEmptyDOMElement();
+    });
+
     it('does not render if there are no supported methods', () => {
         renderCheckoutButtonList({ methodIds: ['foobar'] });
 

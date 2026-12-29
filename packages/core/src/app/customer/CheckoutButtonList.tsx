@@ -33,7 +33,7 @@ const CheckoutButtonV1Resolver = lazy(() =>
 export interface CheckoutButtonListProps {
     hideText?: boolean;
     isInitializing?: boolean;
-    methodIds?: string[];
+    methodIds?: string[] | null;
     checkEmbeddedSupport?(methodIds: string[]): void;
     deinitialize(options: CustomerRequestOptions): void;
     initialize(options: CustomerInitializeOptions): void;
@@ -52,7 +52,7 @@ const CheckoutButtonList: FunctionComponent<
     checkoutState,
     hideText = false,
     isInitializing = false,
-    methodIds = [],
+    methodIds,
     checkEmbeddedSupport,
     deinitialize,
     initialize,
@@ -68,7 +68,7 @@ const CheckoutButtonList: FunctionComponent<
         return null;
     }
 
-    const supportedMethodIds = getSupportedMethodIds(methodIds, paymentMethods);
+    const supportedMethodIds = getSupportedMethodIds(methodIds ?? [], paymentMethods);
 
     if (supportedMethodIds.length === 0) {
         return null;
