@@ -28,6 +28,7 @@ import {
     BillingDestinationContext,
     getBillingDestinations,
 } from '../../checkout/billingDestinations';
+import { BillingDraftProvider } from '../../checkout/BillingDraftProvider';
 import { getCheckout } from '../../checkout/checkouts.mock';
 import { getStoreConfig } from '../../config/config.mock';
 import { getCustomer, getGuestCustomer } from '../../customer/customers.mock';
@@ -269,6 +270,127 @@ describe('PaymentBillingForm', () => {
 
         await expect(capturedEnsureBillingAddressSaved?.()).resolves.toBe(false);
         expect(onUnhandledError).toHaveBeenCalledWith(error);
+    });
+
+    describe('returning from Shipping', () => {
+        const payment = (props = defaultProps, session = 'cart-1') => (
+            <BillingDraftProvider key={session}>
+                <PaymentBillingFormTest {...props} />
+            </BillingDraftProvider>
+        );
+        const shipping = <BillingDraftProvider key="cart-1">{null}</BillingDraftProvider>;
+        const street = () => screen.getByTestId('addressLine1Input-text');
+        const editStreet = async () => {
+            await userEvent.clear(street());
+            await userEvent.type(street(), '702 Edited Lane');
+        };
+
+        it('retains the latest edit across repeated visits and saves it only on submit', async () => {
+            const { rerender } = render(payment());
+
+            await editStreet();
+            rerender(shipping);
+            rerender(payment({ ...defaultProps, isLoading: true }));
+            rerender(payment());
+            expect(street()).toHaveValue('702 Edited Lane');
+
+            await userEvent.type(street(), ' B');
+            rerender(shipping);
+            rerender(payment({ ...defaultProps, customerMessage: 'New shipping note' }));
+            expect(street()).toHaveValue('702 Edited Lane B');
+            expect(onPersist).not.toHaveBeenCalled();
+            await expect(capturedEnsureBillingAddressSaved?.()).resolves.toBe(true);
+            expect(onPersist).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    address1: '702 Edited Lane B',
+                    orderComment: 'New shipping note',
+                }),
+            );
+        });
+
+        it('preserves a clear and still blocks submission of a missing required field', async () => {
+            const { rerender } = render(payment());
+
+            await userEvent.clear(screen.getByTestId('firstNameInput-text'));
+            rerender(shipping);
+            rerender(payment());
+            expect(screen.getByTestId('firstNameInput-text')).toHaveValue('');
+            await expect(capturedEnsureBillingAddressSaved?.()).resolves.toBe(false);
+            expect(onPersist).not.toHaveBeenCalled();
+        });
+
+        it('reopens an unfinished new address until the member selects a saved address', async () => {
+            jest.spyOn(checkoutState.data, 'getCustomer').mockReturnValue(getCustomer());
+
+            const props = { ...defaultProps, billingAddress: getEmptyBillingAddress() };
+            const { rerender } = render(payment(props));
+
+            fireEvent.click(await screen.findByTestId('address-select-button'));
+            fireEvent.click(await screen.findByTestId('add-new-address'));
+            await screen.findByTestId('addressLine1Input-text');
+            await editStreet();
+            rerender(shipping);
+            rerender(payment(props));
+            expect(street()).toHaveValue('702 Edited Lane');
+            expect(onPersist).not.toHaveBeenCalled();
+
+            fireEvent.click(await screen.findByTestId('address-select-button'));
+            fireEvent.click(await screen.findByText('67890 Testing Way'));
+            await waitFor(() =>
+                expect(props.onSelectAddress).toHaveBeenCalledWith(
+                    expect.objectContaining({ id: 6 }),
+                    '',
+                ),
+            );
+            rerender(payment({ ...props, billingAddress: getCustomer().addresses[1] }));
+            rerender(shipping);
+            rerender(payment(props));
+            expect(screen.queryByTestId('addressLine1Input-text')).not.toBeInTheDocument();
+        });
+
+        it('never restores a draft that has become delivery-only', async () => {
+            const { rerender } = render(payment());
+
+            await editStreet();
+            rerender(shipping);
+
+            const policy = getBillingDestinations({
+                formerDealer: (address) => address?.address1 === '702 Edited Lane',
+            });
+
+            rerender(
+                <BillingDraftProvider key="cart-1">
+                    <BillingDestinationContext.Provider value={policy}>
+                        <PaymentBillingFormTest {...defaultProps} />
+                    </BillingDestinationContext.Provider>
+                </BillingDraftProvider>,
+            );
+            expect(street()).toHaveValue(getBillingAddress().address1);
+        });
+
+        it('drops edits when the shopper or cart changes', async () => {
+            const { rerender } = render(payment());
+
+            await editStreet();
+            rerender(shipping);
+            rerender(payment(defaultProps, 'another-session'));
+            expect(street()).toHaveValue(getBillingAddress().address1);
+        });
+
+        it.each([
+            { billingAddress: { ...getBillingAddress(), address1: 'Another choice' } },
+            { isBillingSameAsShipping: true },
+            { methodId: 'amazonpay' },
+        ])('discards edits when another billing source takes over (%j)', async (change) => {
+            const { rerender } = render(payment());
+
+            await editStreet();
+            rerender(shipping);
+            rerender(payment({ ...defaultProps, ...change }));
+            rerender(shipping);
+            rerender(payment());
+            expect(street()).toHaveValue(getBillingAddress().address1);
+        });
     });
 
     describe('billing country change', () => {

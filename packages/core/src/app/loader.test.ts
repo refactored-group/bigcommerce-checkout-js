@@ -137,6 +137,43 @@ describe('loadFiles', () => {
         );
     });
 
+    it('uses the static directory throughout a legacy checkout without removing integrity checks', async () => {
+        const base = 'https://static.automaticffl.com/big-commerce-checkout/';
+        const result = await loadFiles({
+            publicPath: 'https://app.automaticffl.com/big_commerce/checkout/',
+        });
+
+        expect(getScriptLoader().loadScript).toHaveBeenCalledWith(`${base}main.js`, {
+            async: false,
+            attributes: { crossorigin: 'anonymous', integrity: 'hash-main-js' },
+        });
+        expect(getStylesheetLoader().loadStylesheet).toHaveBeenCalledWith(`${base}main.css`, {
+            prepend: true,
+            attributes: { crossorigin: 'anonymous', integrity: 'hash-main-css' },
+        });
+
+        const preload = { prefetch: true, crossOrigin: 'anonymous' };
+
+        expect(getScriptLoader().preloadScripts).toHaveBeenCalledWith(
+            [`${base}step-a.js`, `${base}step-b.js`],
+            preload,
+        );
+        expect(getStylesheetLoader().preloadStylesheets).toHaveBeenCalledWith(
+            [`${base}step-a.css`, `${base}step-b.css`],
+            preload,
+        );
+
+        await result.renderCheckout({ checkoutId: 'abc', containerId: CHECKOUT_ROOT_NODE_ID });
+        await result.renderOrderConfirmation({ orderId: 123, containerId: CHECKOUT_ROOT_NODE_ID });
+
+        expect(appExports.renderCheckout).toHaveBeenCalledWith(
+            expect.objectContaining({ publicPath: base }),
+        );
+        expect(appExports.renderOrderConfirmation).toHaveBeenCalledWith(
+            expect.objectContaining({ publicPath: base }),
+        );
+    });
+
     it('resolves with app version', async () => {
         const result = await loadFiles(options);
 

@@ -26,6 +26,7 @@ import {
     AddressType,
     decodeAddressLabel,
     isValidCustomerAddress,
+    mapAddressFromFormValues,
 } from '../../address';
 import {
     type BillingFormValues,
@@ -34,6 +35,7 @@ import {
 } from '../../billing/billingFormConfig';
 import StaticBillingAddress from '../../billing/StaticBillingAddress';
 import { useBillingDestinations } from '../../checkout/billingDestinations';
+import { BillingDraftContext } from '../../checkout/BillingDraftProvider';
 import { OrderComments } from '../../orderComments';
 import { getShippableItemsCount } from '../../shipping';
 import BillingSameAsShippingField from '../../shipping/BillingSameAsShippingField';
@@ -78,10 +80,12 @@ const PaymentBillingFormComponent = ({
     methodId,
     getFields,
     billingAddress,
+    initialValues,
     isLoading,
     isUsingMultiShipping,
     setFieldValue,
     setTouched,
+    setValues,
     validateForm,
     values,
     onPersist,
@@ -97,6 +101,8 @@ const PaymentBillingFormComponent = ({
     const paymentContext = useContext(PaymentContext);
 
     const destinations = useBillingDestinations();
+    const draft = useContext(BillingDraftContext);
+    const checkedDraft = useRef(false);
     const latestValues = useRef(values);
 
     latestValues.current = values;
@@ -167,10 +173,63 @@ const PaymentBillingFormComponent = ({
     const isBillingAddressCollapsed =
         shouldShowBillingSameAsShipping && values.billingSameAsShipping;
     const isAddressSelectVisible = hasAddresses && !shouldRenderStaticAddress;
+    const canEnterAddress = !restrictManualAddressEntry && !hasValidCustomerAddress;
     const shouldShowAddressForm =
-        !restrictManualAddressEntry &&
-        !hasValidCustomerAddress &&
+        canEnterAddress &&
         (!isAddressSelectVisible || isEnteringNewAddress || !!billingAddress?.address1);
+    const canRetainDraft =
+        canEnterAddress &&
+        !isBillingAddressCollapsed &&
+        !shouldRenderStaticAddress &&
+        !hasPayPalFastlaneAddresses;
+
+    useEffect(() => {
+        if (!draft || isLoading || isResettingAddress) {
+            return;
+        }
+
+        if (!canRetainDraft) {
+            draft.current = undefined;
+
+            return;
+        }
+
+        // Restore once after the billing fields load. A changed billing source or
+        // a deliberate address selection must supersede the previous edit.
+        const source = omit(initialValues, ['orderComment', 'billingSameAsShipping']);
+        const edited = omit(values, ['orderComment', 'billingSameAsShipping']);
+        const changed = !isEqual(edited, source);
+
+        if (!checkedDraft.current) {
+            checkedDraft.current = true;
+
+            if (
+                draft.current &&
+                isEqual(draft.current.source, source) &&
+                !changed &&
+                !destinations.latest.current.isDeliveryOnly(
+                    mapAddressFromFormValues(draft.current.edited),
+                )
+            ) {
+                setIsEnteringNewAddress(true);
+                void setValues({ ...values, ...draft.current.edited });
+
+                return;
+            }
+        }
+
+        draft.current = shouldShowAddressForm && changed ? { source, edited } : undefined;
+    }, [
+        canRetainDraft,
+        destinations.latest,
+        draft,
+        initialValues,
+        isLoading,
+        isResettingAddress,
+        setValues,
+        shouldShowAddressForm,
+        values,
+    ]);
 
     const ensureBillingAddressSaved = useCallback(async (): Promise<boolean> => {
         if (isLoading || isResettingAddress) {
