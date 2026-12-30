@@ -11,6 +11,14 @@ it('removes repeated generated dealer blocks and preserves shopper text on both 
     expect(stripFFLFromCheckoutNotes(stripFFLFromCheckoutNotes(`Call me${block}`))).toBe('Call me');
 });
 
+it('strips empty expirations only in a complete generated block with the known host', () => {
+    const empty = block.replace('06/01/2025', '');
+    const unknown = empty.replace('fflezcheck.atf.gov', 'example.com');
+
+    expect(stripFFLFromCheckoutNotes(`Keep${empty}${certificate} this`)).toBe('Keep this');
+    expect(stripFFLFromCheckoutNotes(unknown)).toBe(unknown);
+});
+
 it('does not remove ordinary FFL mentions, unknown URLs, or partial notes', () => {
     for (const text of [
         'Ask my FFL first',

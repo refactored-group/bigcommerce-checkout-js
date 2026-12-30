@@ -354,11 +354,12 @@ describe('shouldShowAmmoAddressSelector', () => {
 });
 
 describe('formatDealerForSelection', () => {
-    it('keeps the dealer business name in company', () => {
+    it('keeps the dealer business name and the full license expiration date', () => {
         const dealer: DealerData = {
             id: '123',
             business_name: 'A Very Long Dealer Business Name LLC',
             license: '1-23-456-78-9A-01234',
+            license_expiration_date: '2029-01-01',
             phone_number: '5555551234',
             premise_street: '100 Main St',
             premise_city: 'Denver',
@@ -370,7 +371,10 @@ describe('formatDealerForSelection', () => {
             schedules: [],
         };
 
-        expect(formatDealerForSelection(dealer).company).toBe(dealer.business_name);
+        expect(formatDealerForSelection(dealer)).toMatchObject({
+            company: dealer.business_name,
+            expirationDate: '2029-01-01',
+        });
     });
 
     it('passes through the AutoFFL-resolved recipient name', () => {
