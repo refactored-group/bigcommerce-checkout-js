@@ -235,6 +235,7 @@ export const formatDealerForSelection = (
         localizedCountry: 'United States',
         countryCode: 'US',
         fflID: dealer.license,
+        expirationDate: dealer.license_expiration_date,
         dealerId: dealer.id,
         customFields: [],
         uuid: dealer.uuid,

@@ -17,6 +17,7 @@ export interface DealerSelectionData extends Omit<Address, 'id' | 'firstName' | 
     localizedCountry: string;
     countryCode: string;
     fflID: string;
+    expirationDate?: string | null;
     dealerId: string;
     uuid?: string;
 }
@@ -25,6 +26,7 @@ export interface DealerData {
     id: string;
     business_name: string;
     license: string;
+    license_expiration_date?: string | null;
     phone_number: string;
     premise_street: string;
     premise_city: string;

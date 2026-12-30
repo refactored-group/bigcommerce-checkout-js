@@ -1926,6 +1926,27 @@ describe('DealerShipping ammo reconciliation', () => {
         );
     });
 
+    it('saves the full expiration from the map when confirming a renewed dealer', async () => {
+        const { props, subject } = makeReadyCommentSubject();
+
+        await subject.selectDealer({
+            ...confirmedDealer,
+            fflID: '5-74-313-01-0A-11413',
+            expirationDate: '2030-01-01',
+        });
+        props.selectedFFL = props.setSelectedFFL.mock.calls[0][0];
+        expect(props.selectedFFL.expirationDate).toBe('2030-01-01');
+
+        await (subject as any).handleMultiShippingSubmit({ orderComment: 'Call first' });
+
+        expect(props.updateCheckout).toHaveBeenCalledWith({
+            customerMessage:
+                'Call first|FFL#5-74-313-01-0A-11413|Expiration:01/01/2030' +
+                '|EZcheck:https://fflezcheck.atf.gov/FFLEzCheck/fflSearch?licsRegn=5&licsDis=74&licsSeq=11413' +
+                '|Certificate:https://certificate.automaticffl.com/certificate-uuid',
+        });
+    });
+
     it('persists the complete customer note and FFL block before navigating', async () => {
         let releaseSave: (() => void) | undefined;
         const saveGate = new Promise<void>((resolve) => {

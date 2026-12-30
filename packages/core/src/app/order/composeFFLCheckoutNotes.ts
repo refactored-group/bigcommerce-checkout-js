@@ -1,26 +1,13 @@
+import formatFFLExpiration from './formatFFLExpiration';
 import stripFFLFromCheckoutNotes from './stripFFLFromCheckoutNotes';
 
 export const CHECKOUT_CUSTOMER_MESSAGE_MAX_LENGTH = 2000;
 
 export interface FFLCheckoutDealer {
     fflID: string;
+    expirationDate?: string | null;
     uuid?: string;
 }
-
-const months: Record<string, string> = {
-    A: '01',
-    B: '02',
-    C: '03',
-    D: '04',
-    E: '05',
-    F: '06',
-    G: '07',
-    H: '08',
-    J: '09',
-    K: '10',
-    L: '11',
-    M: '12',
-};
 
 /**
  * Produces the single BigCommerce customerMessage value owned by checkout.
@@ -38,9 +25,8 @@ export default function composeFFLCheckoutNotes(
         return customerMessage;
     }
 
-    const expiryMonth = months[selectedFFL.fflID.slice(13, 14)];
-    const expiryYear = `202${selectedFFL.fflID.slice(12, 13)}`;
     const fflParts = selectedFFL.fflID.split('-');
+    const expiration = formatFFLExpiration(selectedFFL.expirationDate, fflParts[4]);
     const licsRegn = fflParts[0];
     const licsDis = fflParts[1];
     const licsSeq = fflParts[5];
@@ -62,6 +48,6 @@ export default function composeFFLCheckoutNotes(
 
     return (
         `${customerMessage}|FFL#${selectedFFL.fflID}` +
-        `|Expiration:${expiryMonth}/01/${expiryYear}|EZcheck:${atfLink}${certificateURL}${sotField}`
+        `|Expiration:${expiration}|EZcheck:${atfLink}${certificateURL}${sotField}`
     );
 }
